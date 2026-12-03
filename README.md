@@ -5,7 +5,10 @@
 
 ## 规则怎么定的
 
-- **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。
+- **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。上一贴/下一贴只在本板块内，不跨区。
+- **分区**：每块板块有「最热 / 最新」两种排序（`?sort=hot|new`，默认最新）；置顶在两种排序里都排最前，精华只做标记。
+- **公告**：每块板块一段纯文本公告，显示在板块页顶部；管理员在 `/admin` 编辑，留空即撤下。
+- **置顶/精华**：帖子有 `pinned` / `featured` 两个标记；管理员在审核台切换，公开列表和帖子页显示 ▲ / ★ 徽标。
 - **全匿名，系统分配别名**。没有昵称输入：显示名由发帖时服务端下发的那枚签名 cookie（`bbs_vid`）决定，系统从中分配一个武侠风别名（如「横笛行者」「空山刀客」），同一浏览器稳定、换 cookie 就换人。别名只是签名档，不是身份；能证明「这条是我发的」的仍只有那枚 cookie，用途限于删自己的贴。
 - **先审后放，回帖例外**：主题帖与所有图片一律 `pending`；纯文本/颜文字回复只要无图、无链接、零命中就直接 `approved`，其余回复仍待审。前台查询只取 `approved`。
 - **图片**：每条帖子/回复 1 张，JPEG/PNG/WebP/GIF，单张 ≤2 MB；服务端 magic 嗅探、JPEG/PNG 剥 EXIF/GPS、R2 存字节、D1 存附件；未过审的图公开侧一律 404。
@@ -78,6 +81,7 @@ migrations/       D1 的 SQL，按序号应用
   0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
   0004_reports.sql  reports 补 detail / ip_hash + 去重与每日上限索引
   0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
+  0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -89,9 +93,9 @@ src/
   forms.ts        只收 urlencoded 的小工具（举报 / 删帖共用）
   lexicon.ts      匹配器：NFKC+小写规范化、trie 子串、`~` 词边界、SCAN_LIMIT=8000、TERMS_CAP=12
   lexicon-data.ts 编译进 bundle 的词表（deny 1119 / priority 2517 + 上游 commit 元信息），由生成脚本产出
-  moderation.ts   审核台数据层：待审队列（含附件）、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
-  admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染（含待审图）、命中高亮、三动作 + 举报三动作
-  queries.ts      数据层：每个前台页一次 batch()，一律只取 approved；帖子/回复 LEFT JOIN 附件
+  moderation.ts   审核台数据层：待审队列（含附件）、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口、公告/置顶/精华
+  admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染（含待审图）、公告编辑、已过审帖置顶/精华、命中高亮
+  queries.ts      数据层：每个前台页一次 batch()，一律只取 approved；帖子/回复 LEFT JOIN 附件、板块 notice、最热/最新排序
   markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条、`:::fold` → 原生 details
   feeds.ts        RSS 2.0 与 sitemap
   security.ts     sha256、按天滚动的 IP 哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
@@ -128,7 +132,7 @@ wrangler.json     本地 dev 的 D1 + R2 绑定；线上 D1/R2 绑定在 Cloudfl
 
 ```bash
 npm install
-npm run db:reset:local               # 清 .wrangler/state、建 0001–0005 表、灌三个板块
+npm run db:reset:local               # 清 .wrangler/state、建 0001–0006 表、灌三个板块
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -144,7 +148,7 @@ npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具
 ```
 
 `--local` 的 D1 和 R2 都落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。生产上要先 `wrangler r2 bucket create bbs-media`，再在 Pages 项目里把 `BBS_MEDIA` 绑到这个桶。
-`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那五条。
+`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那六条。
 **一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
 起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，五个 check 脚本都吃这个变量（本轮实测跑在 8793）。
 审核台的本地口令是 `wrangler.json` 里的占位值 `local-only-admin-key-not-a-real-secret`，**线上必须在 Cloudflare 后台配一条真的强随机 `ADMIN_KEY`**（本机不代配、也不经对话）。没配、或还是占位值时 `/admin` 整站返回 503 并说明原因，前台读帖不受影响；缺 `AUTH_SALT` 同样关（登录失败要按 `ip_hash` 计窗口，没盐就只能记裸 IP 的无盐哈希，那不如不记）。
@@ -159,6 +163,18 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.9 分区：排序 / 公告 / 置顶与精华（2026-12-04，本地）
+
+- **排序**：板块页 `/b/<board>?sort=hot|new`，默认 `new`；热榜 `pinned DESC, reply_count DESC, created_at DESC`，最新 `pinned DESC, created_at DESC`；分页保留 sort。两个 order 字符串都由代码按 `hot|new` 选，用户输入不进 SQL。
+- **上一贴/下一贴只在本区**：`loadThread` 的邻居子查询加 `board_id = (SELECT board_id FROM posts WHERE id = ?1)`；技术区 `/post/3` 的下一贴是 `#13`，不是茶馆的 `#5`。
+- **公告栏**：`boards.notice`（0006），每块板块一段纯文本，显示在板块页顶部的 `公告 / 名称` 窗口；审核台 4 个 textarea + 保存（`op=notice`），1000 字上限、`stripC0`、前台 `esc()` + `pre-wrap`，留空即撤下。
+- **置顶/精华**：`posts.featured`（0006）。审核台「已过审帖」列表（最近 12 条）可切换置顶/精华，只改 `status='approved'`；公开列表和帖子页显示 **▲**（置顶）/ **★**（精华）徽标；两种排序里置顶都排最前，精华只做标记。动作写 `mod_log`（pin/unpin/feature/unfeature）。
+- **断言**：`check:local` **92 / 0**、`check:injection` **41 / 0**、`check:write` **132 / 0**、`check:lexicon` **61 / 0**、`check:admin` **131 / 0**、`check:reports` **125 / 0**、`check:media` **76 / 0**，合计 **658 条**。`tsc` 干净；`lexicon:check` 42 个文件 0 命中。
+- **实测（866×900）**：热榜页公告、最热/最新切换、置顶 ▲ 在 #11、精华 ★ 在 #9；技术区 `/post/3` 的下一贴 `#13` 留在数据区内。截图：[m-b3-9-board-866.png](docs/assets/m-b3-9-board-866.png)、[m-b3-9-tech-866.png](docs/assets/m-b3-9-tech-866.png)。
+- **审核台实测**：公告存原文、前台和 textarea 都转义、可恢复；置顶/精华落库、帖子页出现徽标、可撤销；公告 2 条 + 标记 4 条 mod_log。审核台视图从 4 次 D1 变成 **5 次**（queue / stats / reports / approved / recent），仍远低于 50。
+- **真问题**：`check-admin` 原先按默认「最新」取板块页，旧地板楼被挤到第 2 页，改成取 `?sort=hot` 核对回复数；`▲` 在 Fusion Pixel 下是实心三角（不是方框），保留；`★` 渲染正常。
+- **已知**：热榜只按回复数，没有浏览量；公告只支持纯文本；置顶/精华只对已过审帖生效；审核台管理列表只取最近 12 条。
 
 ## M-B3.8 修正：内容折叠、匿名别名与窗口边界（2026-12-04，本地）
 
@@ -227,7 +243,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **D1 次数数得过来**：一次队列视图 = 3 次调用（队列 `batch()` 打包列表+COUNT、统计 `batch()`、最近处理），一次动作 = 1 次 `batch()`（状态迁移 + 回复所在楼的 `reply_count`/`last_reply_at` 结算 + `mod_log` 一行）。Free 档每次调用 50 次的额度用掉 3 次。
 - **老数据不回填**：M-B2 期间提交的 pending 行没有扫过，`flag_level` 留在 0，队列尾部。重扫一遍等于把「别人语境的词表」追加判定到已经人工看过的位置上——人工看过就是看过，这条写进 `0003_flags.sql` 的注释。
 - **`0003_flags.sql` 只能跑一次**：SQLite 没有 `ADD COLUMN IF NOT EXISTS`，重跑报 `duplicate column name`。故意不写幂等版本——幂等分支会把「跑没跑过」这件事藏起来。本地重来直接删 `.wrangler/state`。而 `rm -rf .wrangler` 在 dev 还在跑时报 `Device or resource busy`（cache/d1/kv/r2/observability 那几个 sqlite 被 workerd 占着）并且会把 server 弄死；正确顺序是先杀进程树（`Get-CimInstance Win32_Process -Filter "Name='workerd.exe'"` 看父 PID）再删。
-- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。`0005_attachments.sql` 是 `CREATE ... IF NOT EXISTS`，可以重复执行。
+- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。`0005_attachments.sql` 是 `CREATE ... IF NOT EXISTS`，可以重复执行；`0006_board_notice_flags.sql` 是两条 `ADD COLUMN`，同样只能跑一次。
 - **实拍**：in-app Browser 走通「口令进 → 队列（重词卡片排在最前、命中词高亮、chip 写着撞了几个词、每条三个动作）→ 处理一条 → 前台出现它 → 退出」。截图没有落盘（`docs/assets/` 里只有 M-B1 那 6 张），所以这一条只是过程记录，不是产物。
 - **M-B3 没做的**：自动过审开关仍未做。举报入口、作者删自己的帖、页脚免责声明已在 M-B3.5 补上。
 
@@ -312,6 +328,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.6 | 图片（R2 + 先审 + 2MB + EXIF/PNG 剥离）+ 发帖工具栏/颜文字 + 干净纯文本回帖自动放行 | 完成（本地，未推）。70 条 media 断言，总 628；反向验证 11 + 4 条预期失败；2MB 剥离本机 0.9–1.8 ms，线上 10 ms 待复核 |
 | M-B3.7 | 美术升级（本地 www 窗口语言）+ 文字工具折叠命令 + 16 个颜文字 | 完成（本地，未推）。总 633；check:local 83 / media 72；浏览器实测折叠与插入；两张截图（M-B3.8 已把工具折叠改成内容折叠） |
 | M-B3.8 | 修正：Markdown 内容折叠命令 + 去昵称/武侠别名 + 二进制铺满 + 下一贴不出窗口 | 完成（本地，未推）。总 633；check:write 132 / media 76；866 宽实测；三张截图 |
+| M-B3.9 | 分区：最热/最新、公告栏、置顶/精华与审核台管理、上一贴/下一贴只在本区 | 完成（本地，未推）。总 658；check:local 92 / admin 131；866 两张截图 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
@@ -328,6 +345,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **图片路径的边界（M-B3.6 落地版）**：magic 嗅探决定 MIME，不信浏览器；只收 JPEG/PNG/WebP/GIF，SVG 拒收；单图 ≤2 MB、multipart ≤4 MB；JPEG 剥 APP1/APP2/APP13/COM、PNG 剥 tEXt/zTXt/iTXt/eXIf，WebP/GIF 先原样。R2 key 是随机 UUID + 扩展名，不含原文件名；D1 只存元数据。公开 `/img` 只看目标 `approved`（回复还要求楼上 approved），其余 404；审核 `/admin/image` 只认 `/admin` 会话。两条路由都带 `nosniff`，公开图缓存 5 分钟，审核图 no-store。R2 绑定缺失时图片入口关闭，文字帖照常。
 - **回帖自动放行的边界（M-B3.6）**：只对 `intent=reply`、无图、无 `http(s)://` 链接、词表零命中的内容生效；主题帖、图片、链接、命中词全部 `pending`。自动放行仍走 Turnstile、蜜罐、时间戳、三维度窗口和 IP/访客额度；同一次 batch 结算楼上并写 `mod_log(auto_approve, system, clean_reply)`。没有做「按昵称信任」或「按作者历史信任」——那是另一种后门。
 - **发帖工具栏的边界（M-B3.6）**：`/assets/compose.js` 是唯一自有 JS，静态同源、不发起网络请求，只读 `data-*` 固定片段并调用 `setRangeText`；页面 CSP `script-src 'self' https://challenges.cloudflare.com`，没有内联脚本；断言检查脚本里没有 `innerHTML`/`eval(`/`fetch(`。读帖页不需要它。
+- **分区排序 / 公告 / 置顶 / 精华的边界（M-B3.9）**：排序只认 `hot|new` 两个常量，order 字符串由代码选，用户输入不进 SQL；上一贴/下一贴按 `board_id` 过滤。公告走 `/admin` 会话 + 同源 + 1000 字上限，前台 `esc()` + `pre-wrap`。置顶/精华只改 `status='approved'`，列名来自常量映射，动作写 `mod_log`；审核台的公告/标记表单用 `op` 字段，不复用内容动作的 `action` 枚举。
 - **作者删帖的边界（M-B3.5 落地版）**：只认 POST、urlencoded、8 KB；身份是 HMAC 签名的 `bbs_vid`，服务端只存 `author_hash`；pending/approved 可删、deleted 幂等、rejected 403；删回复结算楼上；没有/伪造 cookie 一律 403；`mod_log` 记 actor=author、reason=self；CSRF 靠 `SameSite=Lax`（跨站 POST 带不上 cookie），没有再加 Origin 校验。
 - **审核台的边界（M-B3 落地版）**：`ADMIN_KEY` 没配或还是占位值 → `/admin` 全站 503，前台读帖不受影响（原因只 `console.warn`，页面上不写缺了哪个变量）。会话是 `ADMIN_KEY` 签的 HMAC，不含口令也不含 `AUTH_SALT`，`Path=/admin` + `HttpOnly` + `SameSite=Strict` + https 下 `Secure`，8 小时；未登录 401 且不含任何待审字节；动作只吃 urlencoded（>8 KB → 415）并校验 `action`/`kind`/`id` 三个枚举与形状，非法参数退回 `?e=bad`，不进 SQL 也不进 HTML。`mod_log` 记动作和 `ip_hash`，不记原始 IP。审核页一律 `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` + `<meta name="robots">`（`adminHtml()` 统一带，不靠调用方记得传）。
 - **审核台举报动作的边界（M-B3.5）**：与队列动作共用会话、同源检查和枚举校验；`delete_target` 只认举报行里存的 `target_type`/`target_id`，不认表单隐藏字段；只删 pending/approved，删回复结算；目标已删除/驳回时只结案；举报动作把举报理由写进 `mod_log.reason`，从举报删内容写 `from_report`。
@@ -345,6 +363,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - 发帖工具栏是页面唯一的自有 JS；读帖仍无 JS。它依赖 `setRangeText`，老浏览器可能不支持；没有做降级插入（不点按钮也能手写 Markdown）。
 - 颜文字依赖系统符号字体（Segoe UI Symbol / Apple Symbols / Noto Sans Symbols 2）回退；截图里已把带方框的字形换掉，但不同系统仍可能有差异。
 - 干净回复自动放行意味着「词典没命中的广告/骚扰」可以直达前台；这是按你的口径做的取舍，不是漏掉了审核。
+- 分区热榜只按回复数，没有浏览量；公告只支持纯文本；置顶/精华只对已过审帖生效；审核台只列最近 12 条已过审帖。
 - 审核台是「一个人看队列」的设计：没有角色、没有批量操作、没有撤回。真到需要多人或撤销时再改，现在加等于猜需求。
 - 页脚免责与举报入口已补（M-B3.5）。删帖身份绑定发帖时那枚 cookie：换设备/清 cookie 就删不了；没有做每帖删除密码。待审帖作者能通过 `POST /delete` 收回，但前台看不到它，页面上没有入口。
 - 举报只按 IP 哈希限流，没有绑定访客 cookie；同一人换 IP 仍可再报（每天 10 条/来源）。举报列表只显示最近 20 条，没有分页与批量处理；举报不进词库扫描（理由是枚举，说明是审核员看的原文）。

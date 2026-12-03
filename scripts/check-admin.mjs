@@ -361,7 +361,7 @@ let logged = '';
   check('last_reply_at 等于那条回复的时间', floorRow.last_reply_at === replyCreated, `${floorRow.last_reply_at} vs ${replyCreated}`);
   const thread = await get(`/post/${FLOOR}`);
   check('过审回复出现在楼里', thread.body.includes('1 回复') && thread.body.includes(denyPick.term));
-  const board = await get('/b/tea');
+  const board = await get('/b/tea?sort=hot');
   check('板块页把结算后的回复数显示出来', /admin验收楼[\s\S]{0,220}?1 回/.test(board.body), (board.body.match(/admin验收楼/) ? '有楼' : '没楼') + ' ' + (board.body.match(/\d+ 回\b/g) ?? []).join(','));
 
   const rej = await post('/admin', { kind: 'post', id: String(denyId2), action: 'reject', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
@@ -400,6 +400,42 @@ let logged = '';
   check('JSON 那一下也没改变状态', d1(`SELECT status FROM posts WHERE id = ${cleanId}`)[0].status === 'pending');
 }
 
+// ---------------------------------------------------------------- 公告 / 置顶 / 精华
+console.log('\n分区公告与置顶/精华');
+{
+  const teaNotice = d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice;
+  const n1 = await post('/admin', { op: 'notice', board: 'tea', notice: '验收公告 <script>alert(1)</script>' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('公告保存 → 303 done=notice', n1.status === 303 && n1.done === 'notice', `${n1.status} ${n1.loc}`);
+  check('公告落库（存原文）', d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice === '验收公告 <script>alert(1)</script>');
+  const publicTea = await get('/b/tea');
+  check('公告在前台显示且转义', publicTea.body.includes('验收公告') && publicTea.body.includes('&lt;script&gt;alert(1)') && !publicTea.body.includes('<script>alert(1)'));
+  const adminView = await get('/admin', admin, ipOf(12));
+  check('公告在审核台 textarea 里也转义', adminView.body.includes('&lt;script&gt;alert(1)') && !adminView.body.includes('<script>alert(1)'));
+  const n2 = await post('/admin', { op: 'notice', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('公告可恢复原值', n2.done === 'notice' && d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice === teaNotice);
+  const badNotice = await post('/admin', { op: 'notice', board: '../etc', notice: 'x' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('公告板 id 不合法 → e=bad', badNotice.e === 'bad', badNotice.loc);
+
+  const same = await post('/admin', { op: 'notice', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(999), origin: 'https://evil.example' });
+  check('跨源公告 403', same.status === 403, String(same.status));
+
+  const pin = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'pinned:1' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('置顶 → 303 done=post_flag', pin.status === 303 && pin.done === 'post_flag', `${pin.status} ${pin.loc}`);
+  check('pinned=1 落库', d1(`SELECT pinned FROM posts WHERE id = ${FLOOR}`)[0].pinned === 1);
+  check('帖子页出现置顶图标', (await get(`/post/${FLOOR}`)).body.includes('title="置顶"'));
+  const feat = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'featured:1' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('设精华落库', feat.done === 'post_flag' && d1(`SELECT featured FROM posts WHERE id = ${FLOOR}`)[0].featured === 1);
+  check('帖子页出现精华图标', (await get(`/post/${FLOOR}`)).body.includes('title="精华"'));
+  const unpin = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'pinned:0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  const unfeat = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'featured:0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  const cleared = d1(`SELECT pinned, featured FROM posts WHERE id = ${FLOOR}`)[0];
+  check('置顶/精华可撤销', unpin.done === 'post_flag' && unfeat.done === 'post_flag' && cleared.pinned === 0 && cleared.featured === 0);
+  const badFlag = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'pinned:2' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('非法标记 → e=bad', badFlag.e === 'bad', badFlag.loc);
+  const flagLogs = d1(`SELECT action FROM mod_log WHERE action IN ('pin','unpin','feature','unfeature') AND target_id = ${FLOOR} ORDER BY id`);
+  check('置顶/精华写进 mod_log（4 条）', flagLogs.length === 4, JSON.stringify(flagLogs));
+}
+
 // ---------------------------------------------------------------- 收尾
 console.log('\n队列收敛与退出');
 {
@@ -420,7 +456,10 @@ console.log('\n队列收敛与退出');
   check('旧 cookie 仍能用（服务端无状态，退出只清浏览器侧）', afterOut.status === 200, String(afterOut.status));
   const log = d1(`SELECT action, target_type, target_id, ip_hash FROM mod_log WHERE ip_hash=${logged} ORDER BY id`);
   check('本来源的 mod_log 都有 ip_hash', log.length > 0 && log.every((r) => typeof r.ip_hash === 'string' && r.ip_hash.length === 64), JSON.stringify(log.slice(0, 2)));
-  check('动作日志齐全（重复放行与空目标也各记一行）', log.filter((r) => r.action !== 'login').length === 7, String(log.length));
+  const core = ['approve', 'reject', 'delete'];
+  check('内容动作日志齐全（重复放行与空目标也各记一行）', log.filter((r) => core.includes(r.action)).length === 7, String(log.filter((r) => core.includes(r.action)).length));
+  const extras = ['notice', 'pin', 'unpin', 'feature', 'unfeature'];
+  check('公告/置顶/精华动作也记了（6 条）', log.filter((r) => extras.includes(r.action)).length === 6, String(log.filter((r) => extras.includes(r.action)).length));
   const cleanFront = await get(`/post/${cleanId}`);
   check('没放行的干净帖前台仍看不到', cleanFront.status === 404, String(cleanFront.status));
 }

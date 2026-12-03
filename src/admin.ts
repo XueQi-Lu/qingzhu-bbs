@@ -14,10 +14,11 @@
 import type { Env } from './env';
 import type { Flags } from './lexicon';
 import { locate, parseFlags } from './lexicon';
-import { adminHtml, esc, page, redirect } from './render';
+import { adminHtml, esc, page, redirect, stripC0 } from './render';
 import { fmt } from './pages';
 import { constantTimeEqual, hmacHex, ipHash, readCookie, sha256Hex } from './security';
 import {
+  approvedRecent,
   loginFailures,
   moderate,
   MOD_ACTIONS,
@@ -30,6 +31,9 @@ import {
   recentActions,
   resolveReport,
   REPORT_ACTIONS,
+  setBoardNotice,
+  setPostFlag,
+  type AdminPost,
   type ModAction,
   type OpenReport,
   type QueueFilters,
@@ -45,6 +49,8 @@ const SESSION_TTL_SECONDS = 8 * 3600;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_MAX_FAILS = 5;
 const ID = /^\d{1,9}$/;
+const BOARD = /^[a-z0-9_-]{1,24}$/;
+const NOTICE_MAX = 1000;
 
 export function adminEnabled(env: Env): { open: boolean; reason: string } {
   if (!env.ADMIN_KEY) return { open: false, reason: '缺少 ADMIN_KEY' };
@@ -287,6 +293,8 @@ const DONE_LABEL: Record<string, string> = {
   report_handle: '处理',
   report_dismiss: '忽略',
   delete_target: '删除并结案',
+  notice: '保存公告',
+  post_flag: '更新标记',
 };
 const RECENT_LABEL: Record<string, string> = {
   approve: '通过',
@@ -328,6 +336,41 @@ ${excerpt ? `<div class="qbody">${esc(excerpt)}</div>` : ''}
 <p>${buttons}</p>
 </form>
 </article>`;
+}
+
+function noticeForms(boards: QueueStats['boards']): string {
+  return `<h2 id="notices">分区公告</h2>
+<p class="dim small">每块板块一段纯文本公告，显示在板块页顶部；留空即撤下。</p>
+${boards
+  .map(
+    (b) => `<form method="post" action="/admin" class="noticeform">
+<input type="hidden" name="op" value="notice">
+<input type="hidden" name="board" value="${esc(b.id)}">
+<label>${esc(b.name)}<textarea name="notice" rows="3" maxlength="${NOTICE_MAX}">${esc(b.notice)}</textarea></label>
+<button class="btn" type="submit">保存公告</button>
+</form>`,
+  )
+  .join('\n')}`;
+}
+
+function approvedHtml(posts: AdminPost[], boardNames: Map<string, string>): string {
+  return `<h2 id="approved">已过审帖 · 置顶 / 精华</h2>
+<p class="dim small">最近 ${posts.length} 条已过审帖；置顶在两种排序里都排最前，精华只做标记。</p>
+${posts.length
+  ? posts
+      .map(
+        (p) => `<div class="flagrow">
+<span class="flag-title"><a href="/post/${p.id}">${p.pinned ? '<span class="badge pin" title="置顶">▲</span>' : ''}${p.featured ? '<span class="badge feature" title="精华">★</span>' : ''}${esc(p.title)}</a> <span class="dim small">#${p.id} · ${esc(boardNames.get(p.board_id) ?? p.board_id)} · ${p.reply_count} 回</span></span>
+<form method="post" action="/admin" class="actbar">
+<input type="hidden" name="op" value="post_flag">
+<input type="hidden" name="id" value="${p.id}">
+<button class="btn" type="submit" name="flag" value="pinned:${p.pinned ? 0 : 1}">${p.pinned ? '取消置顶' : '置顶'}</button>
+<button class="btn" type="submit" name="flag" value="featured:${p.featured ? 0 : 1}">${p.featured ? '取消精华' : '设精华'}</button>
+</form>
+</div>`,
+      )
+      .join('\n')
+  : '<p class="dim">（还没有已过审帖）</p>'}`;
 }
 
 function itemHtml(item: QueueItem, filters: QueueFilters, boardNames: Map<string, string>): string {
@@ -379,10 +422,11 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
 
   const url = new URL(request.url);
   const filters = readFilters(url.searchParams);
-  const [queue, stats, reports, recent] = await Promise.all([
+  const [queue, stats, reports, approved, recent] = await Promise.all([
     pendingQueue(env.BBS_DB, filters),
     queueStats(env.BBS_DB),
     openReports(env.BBS_DB),
+    approvedRecent(env.BBS_DB),
     recentActions(env.BBS_DB, 8),
   ]);
   const notice = url.searchParams.get('done') ?? '';
@@ -403,6 +447,8 @@ ${pagerHtml(filters, queue.page, queue.pages)}
 <h2 id="reports">待处理举报（${stats.openReports}）</h2>
 <p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
 ${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
+${noticeForms(stats.boards)}
+${approvedHtml(approved, boardNames)}
 <h2>最近处理</h2>
 ${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
 <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
@@ -427,6 +473,25 @@ export async function handleAction(env: Env, request: Request): Promise<Response
   const ip = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
   const ipH = await ipHash(env.AUTH_SALT as string, ip, new Date().toISOString().slice(0, 10));
   const nowIso = new Date().toISOString();
+  const op = form?.get('op') ?? '';
+
+  if (op === 'notice') {
+    const board = form?.get('board') ?? '';
+    const text = stripC0(form?.get('notice') ?? '').replace(/\r\n?/g, '\n').trim();
+    if (!BOARD.test(board) || [...text].length > NOTICE_MAX) {
+      return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
+    }
+    await setBoardNotice(env.BBS_DB, board, text, nowIso, ipH);
+    return redirect(`/admin${buildQuery(filters, { done: 'notice', id: board })}`);
+  }
+
+  if (op === 'post_flag') {
+    const rawId = form?.get('id') ?? '';
+    const match = /^(pinned|featured):(0|1)$/.exec(form?.get('flag') ?? '');
+    if (!ID.test(rawId) || !match) return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
+    await setPostFlag(env.BBS_DB, Number(rawId), match[1] as 'pinned' | 'featured', match[2] === '1', nowIso, ipH);
+    return redirect(`/admin${buildQuery(filters, { done: 'post_flag', id: rawId })}`);
+  }
 
   if (REPORT_ACTIONS.includes(action as ReportAction)) {
     if (!ID.test(id)) return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);

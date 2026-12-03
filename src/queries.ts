@@ -11,6 +11,7 @@ export interface Board {
   id: string;
   name: string;
   tagline: string;
+  notice: string;
   ord: number;
   locked: boolean;
   threads: number;
@@ -25,6 +26,7 @@ export interface Thread {
   reply_count: number;
   last_reply_at: string;
   pinned: boolean;
+  featured: boolean;
   slug: string;
 }
 
@@ -46,6 +48,7 @@ export interface ThreadDetail {
   author_hash: string;
   body_md: string;
   pinned: boolean;
+  featured: boolean;
   slug: string;
   image_id: number;
   replies: Message[];
@@ -65,6 +68,7 @@ function toBoard(row: Row): Board {
     id: s(row, 'id'),
     name: s(row, 'name'),
     tagline: s(row, 'tagline'),
+    notice: s(row, 'notice'),
     ord: n(row, 'ord'),
     locked: b(row, 'locked'),
     threads: 0,
@@ -81,6 +85,7 @@ function toThread(row: Row): Thread {
     reply_count: n(row, 'reply_count'),
     last_reply_at: s(row, 'last_reply_at') || s(row, 'created_at'),
     pinned: b(row, 'pinned'),
+    featured: b(row, 'featured'),
     slug: s(row, 'slug'),
   };
 }
@@ -88,7 +93,7 @@ function toThread(row: Row): Thread {
 /** 单板块页只要这一块的名字，别为了标题去扫全表。 */
 export async function getBoard(db: D1Database, id: string): Promise<Board | null> {
   const row = await db
-    .prepare('SELECT id, name, tagline, ord, locked FROM boards WHERE id = ?1')
+    .prepare('SELECT id, name, tagline, notice, ord, locked FROM boards WHERE id = ?1')
     .bind(id)
     .first<Row>();
   return row ? toBoard(row) : null;
@@ -96,7 +101,7 @@ export async function getBoard(db: D1Database, id: string): Promise<Board | null
 
 export async function listBoards(db: D1Database): Promise<Board[]> {
   const [boardRows, countRows] = await db.batch<Row>([
-    db.prepare('SELECT id, name, tagline, ord, locked FROM boards ORDER BY ord, id'),
+    db.prepare('SELECT id, name, tagline, notice, ord, locked FROM boards ORDER BY ord, id'),
     db.prepare(`SELECT board_id, COUNT(*) AS n FROM posts WHERE status = 'approved' GROUP BY board_id`),
   ]);
   const counts = new Map((countRows?.results ?? []).map((r) => [s(r, 'board_id'), n(r, 'n')]));
@@ -110,14 +115,20 @@ export interface ThreadPage {
   pages: number;
 }
 
-export async function listThreads(db: D1Database, boardId: string, page: number): Promise<ThreadPage> {
+export type ThreadSort = 'hot' | 'new';
+
+export async function listThreads(db: D1Database, boardId: string, page: number, sort: ThreadSort = 'new'): Promise<ThreadPage> {
   const safePage = Math.min(Math.max(1, Math.trunc(page) || 1), 50);
+  const order =
+    sort === 'hot'
+      ? 'pinned DESC, reply_count DESC, created_at DESC, id DESC'
+      : 'pinned DESC, created_at DESC, id DESC';
   const [rows, totalRow] = await db.batch<Row>([
     db.prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, slug
+      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug
        FROM posts
        WHERE board_id = ?1 AND status = 'approved'
-       ORDER BY pinned DESC, COALESCE(last_reply_at, created_at) DESC, id DESC
+       ORDER BY ${order}
        LIMIT ?2 OFFSET ?3`,
     ).bind(boardId, PAGE_SIZE, (safePage - 1) * PAGE_SIZE),
     db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE board_id = ?1 AND status = 'approved'`).bind(boardId),
@@ -130,7 +141,7 @@ export async function listThreads(db: D1Database, boardId: string, page: number)
 export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[]> {
   const rows = await db
     .prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, slug
+      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug
        FROM posts
        WHERE status = 'approved'
        ORDER BY COALESCE(last_reply_at, created_at) DESC, id DESC
@@ -145,7 +156,7 @@ export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[
 async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value: string | number): Promise<ThreadDetail | null> {
   const head = await db
     .prepare(
-      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.slug,
+      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.featured, p.slug,
               COALESCE(a.id, 0) AS image_id
          FROM posts p
          LEFT JOIN attachments a ON a.target_type = 'post' AND a.target_id = p.id
@@ -165,8 +176,14 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
         WHERE r.post_id = ?1 AND r.status = 'approved' ORDER BY r.id ASC LIMIT 200`,
     ).bind(id),
     db.prepare(
-      `SELECT (SELECT id FROM posts WHERE id < ?1 AND status='approved' ORDER BY id DESC LIMIT 1) AS prev,
-              (SELECT id FROM posts WHERE id > ?1 AND status='approved' ORDER BY id ASC  LIMIT 1) AS next`,
+      `SELECT (SELECT id FROM posts
+                WHERE id < ?1 AND status = 'approved'
+                  AND board_id = (SELECT board_id FROM posts WHERE id = ?1)
+                ORDER BY id DESC LIMIT 1) AS prev,
+              (SELECT id FROM posts
+                WHERE id > ?1 AND status = 'approved'
+                  AND board_id = (SELECT board_id FROM posts WHERE id = ?1)
+                ORDER BY id ASC LIMIT 1) AS next`,
     ).bind(id),
   ]);
 
@@ -189,6 +206,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     author_hash: s(head, 'author_hash'),
     body_md: s(head, 'body_md'),
     pinned: b(head, 'pinned'),
+    featured: b(head, 'featured'),
     slug: s(head, 'slug'),
     image_id: n(head, 'image_id'),
     replies,

@@ -1146,3 +1146,110 @@ mark {
 .window-body {
   overflow-wrap: anywhere;
 }
+
+/* ── M-B3.9 分区：置顶/精华图标、最热/最新、公告栏 ── */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  margin-right: 0.35rem;
+  border: 1px solid var(--paper);
+  background: var(--paper);
+  color: var(--void);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
+.badge.pin {
+  background: var(--void);
+  color: var(--paper);
+}
+
+.badge.feature {
+  background: var(--paper);
+  color: var(--void);
+}
+
+.sorttabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 1rem 0 0.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+}
+
+.sorttabs a {
+  color: var(--dim);
+  text-decoration: none;
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.6rem;
+}
+
+.sorttabs a:hover {
+  color: var(--paper);
+  border-color: var(--paper);
+}
+
+.sorttabs a.on {
+  background: var(--paper);
+  color: var(--void);
+  border-color: var(--paper);
+}
+
+.notice-text {
+  white-space: pre-wrap;
+  font-size: 0.82rem;
+  line-height: 1.75;
+  color: var(--dim);
+}
+
+/* ── 审核台：公告编辑与置顶/精华管理 ── */
+
+.noticeform {
+  margin: 0.7rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  background: var(--ash);
+}
+
+.noticeform label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--dim);
+  letter-spacing: 0.06em;
+}
+
+.noticeform textarea {
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--paper);
+  background: var(--void);
+  border: 1px solid var(--line);
+  padding: 0.45rem 0.6rem;
+  resize: vertical;
+}
+
+.flagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.flagrow .actbar {
+  margin: 0;
+}
+
+.flag-title {
+  flex: 1 1 20rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

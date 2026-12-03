@@ -1,4 +1,4 @@
-import type { Board, Thread, ThreadDetail, ThreadPage } from './queries';
+import type { Board, Thread, ThreadDetail, ThreadPage, ThreadSort } from './queries';
 import { threadUrl } from './queries';
 import { esc } from './render';
 import { renderMarkdown } from './markdown';
@@ -43,11 +43,18 @@ function heroHtml(): string {
 </section>`;
 }
 
+function flagsHtml(pinned: boolean, featured: boolean): string {
+  return (
+    (pinned ? '<span class="badge pin" title="置顶" aria-label="置顶">▲</span>' : '') +
+    (featured ? '<span class="badge feature" title="精华" aria-label="精华">★</span>' : '')
+  );
+}
+
 function threadRow(t: Thread, index: number): string {
   const href = esc(threadUrl(t));
   return `<li class="row${t.pinned ? ' pin' : ''}">
   <span class="row-idx">${String(index + 1).padStart(2, '0')}</span>
-  <a class="t" href="${href}">${t.pinned ? '<span class="tag">置顶</span> ' : ''}${esc(t.title)}</a>
+  <a class="t" href="${href}">${flagsHtml(t.pinned, t.featured)}${esc(t.title)}</a>
   <span class="row-tags"><span class="tag">${t.reply_count} 回</span></span>
   <span class="meta"><span class="num">#${t.id}</span> · ${esc(t.author_name)} · ${esc(fmt(t.created_at))}</span>
 </li>`;
@@ -238,17 +245,23 @@ function deleteForm(kind: 'post' | 'reply', id: number, label: string): string {
 </details>`;
 }
 
-export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx): string {
+export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx, sort: ThreadSort = 'new'): string {
   const rows = data.threads.length
     ? data.threads.map((t, i) => threadRow(t, i)).join('\n')
     : '<li class="dim">（这个板块还没有内容）</li>';
-  const pager = pagerHtml(board.id, data.page, data.pages);
+  const pager = pagerHtml(board.id, data.page, data.pages, sort);
+  const sortTabs = `<nav class="sorttabs"><a class="${sort === 'hot' ? 'on' : ''}" href="/b/${esc(board.id)}?sort=hot">最热</a><a class="${sort === 'new' ? 'on' : ''}" href="/b/${esc(board.id)}?sort=new">最新</a></nav>`;
+  const notice = board.notice
+    ? windowHtml(`公告 / ${board.name}`, `<div class="notice-text">${esc(board.notice)}</div>`, '00')
+    : '';
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / ${esc(board.name)}</p>
 <p class="hero-tags"><span class="tag">BOARD</span>${board.locked ? '<span class="tag">只读</span>' : ''}<span class="tag">${data.total} 帖</span></p>
 <h1>${esc(board.name)}</h1>
 <p class="dim">${esc(board.tagline)}</p>
 </header>
+${notice}
+${sortTabs}
 ${write.notice}
 ${windowHtml(`BOARD / ${board.name}`, `${pager}<ul class="list">${rows}</ul>${pager}`, '01')}
 ${writeFormHtml(write, {
@@ -260,12 +273,13 @@ ${writeFormHtml(write, {
 })}`;
 }
 
-function pagerHtml(boardId: string, pageNow: number, pages: number): string {
+function pagerHtml(boardId: string, pageNow: number, pages: number, sort: ThreadSort = 'new'): string {
   if (pages <= 1) return '';
+  const suffix = sort === 'hot' ? '&sort=hot' : '';
   const link = (p: number, label: string, disabled = false) =>
     disabled
       ? `<span class="off">${label}</span>`
-      : `<a href="/b/${esc(boardId)}?p=${p}">${label}</a>`;
+      : `<a href="/b/${esc(boardId)}?p=${p}${suffix}">${label}</a>`;
   return `<nav class="pager">${link(Math.max(1, pageNow - 1), '← 上页', pageNow <= 1)}` +
     ` <span class="now">${pageNow}/${pages}</span> ` +
     `${link(Math.min(pages, pageNow + 1), '下页 →', pageNow >= pages)}</nav>`;
@@ -301,7 +315,7 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
 
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
-<p class="hero-tags"><span class="tag">THREAD</span><span class="tag">#${thread.id}</span>${thread.image_id ? '<span class="tag">图</span>' : ''}</p>
+<p class="hero-tags"><span class="tag">THREAD</span><span class="tag">#${thread.id}</span>${thread.image_id ? '<span class="tag">图</span>' : ''}${flagsHtml(thread.pinned, thread.featured)}</p>
 <h1>${esc(thread.title)}</h1>
 <p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
 </header>

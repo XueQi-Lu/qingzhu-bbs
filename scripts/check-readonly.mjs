@@ -43,6 +43,25 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
 }
 
 {
+  const tea = await get('/b/tea');
+  console.log('\nGET /b/tea 公告 / 排序 / 图标');
+  check('公告栏在', tea.body.includes('公告 / 茶馆') && tea.body.includes('先审后放'));
+  check('有最热/最新切换', tea.body.includes('?sort=hot') && tea.body.includes('>最新</a>'));
+  const hot = await get('/b/tea?sort=hot');
+  const at = (needle) => hot.body.indexOf(needle);
+  check('置顶在最前', at('茶馆置顶帖') >= 0 && at('茶馆置顶帖') < at('茶馆精华旧帖'), `${at('茶馆置顶帖')} ${at('茶馆精华旧帖')}`);
+  check('最热按回复数', at('茶馆精华旧帖') < at('茶馆第一贴'), `${at('茶馆精华旧帖')} ${at('茶馆第一贴')}`);
+  check('置顶/精华图标在', hot.body.includes('title="置顶"') && hot.body.includes('title="精华"'));
+  const newest = await get('/b/tea?sort=new');
+  const atNew = (needle) => newest.body.indexOf(needle);
+  check('最新按创建时间', atNew('茶馆最新冷帖') < atNew('茶馆第一贴') && atNew('茶馆第一贴') < atNew('茶馆精华旧帖'), `${atNew('茶馆最新冷帖')} ${atNew('茶馆第一贴')} ${atNew('茶馆精华旧帖')}`);
+  const p9 = await get('/post/9');
+  check('精华帖页面有精华图标', p9.body.includes('title="精华"'));
+  const p11 = await get('/post/11');
+  check('置顶帖页面有置顶图标', p11.body.includes('title="置顶"'));
+}
+
+{
   const r = await get('/b/tea');
   console.log('\n板块页的窗口壳');
   check('板块页有窗口标题条', r.body.includes('class="window-bar"'));
@@ -89,6 +108,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check('状态 200', r.status === 200, String(r.status));
   check('有序列表与表格都渲染', r.body.includes('<ol>') && r.body.includes('<table>'));
   check('标题里 `batch` 被转义成 code', r.body.includes('<code>') || r.body.includes('batch'));
+  check('技术区的下一贴不跳到茶馆', r.body.includes('下一贴 #13') && !r.body.includes('下一贴 #5'));
 }
 
 {

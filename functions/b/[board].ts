@@ -15,13 +15,14 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   if (!board) return notFound(`/b/${boardId}`);
 
   const url = new URL(request.url);
-  const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'));
+  const sort = url.searchParams.get('sort') === 'hot' ? 'hot' : 'new';
+  const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'), sort);
   return html(
     page({
       title: `${board.name} · 神雷 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
-      body: boardHtml(board, data, await buildWriteCtx(env, request)),
+      body: boardHtml(board, data, await buildWriteCtx(env, request), sort),
     }),
   );
 };

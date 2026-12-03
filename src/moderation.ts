@@ -102,7 +102,7 @@ export interface QueueStats {
   approvedPosts: number;
   approvedReplies: number;
   openReports: number;
-  boards: { id: string; name: string }[];
+  boards: { id: string; name: string; notice: string }[];
 }
 
 export async function queueStats(db: D1Database): Promise<QueueStats> {
@@ -117,7 +117,7 @@ export async function queueStats(db: D1Database): Promise<QueueStats> {
         (SELECT COUNT(*) FROM posts WHERE status='approved') AS approved_posts,
         (SELECT COUNT(*) FROM replies WHERE status='approved') AS approved_replies,
         (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports`),
-    db.prepare('SELECT id, name FROM boards ORDER BY ord, id'),
+    db.prepare('SELECT id, name, notice FROM boards ORDER BY ord, id'),
   ]);
   const r = row?.results[0] ?? {};
   return {
@@ -128,8 +128,73 @@ export async function queueStats(db: D1Database): Promise<QueueStats> {
     approvedPosts: n(r, 'approved_posts'),
     approvedReplies: n(r, 'approved_replies'),
     openReports: n(r, 'open_reports'),
-    boards: (boards?.results ?? []).map((b) => ({ id: s(b, 'id'), name: s(b, 'name') })),
+    boards: (boards?.results ?? []).map((b) => ({ id: s(b, 'id'), name: s(b, 'name'), notice: s(b, 'notice') })),
   };
+}
+
+export interface AdminPost {
+  id: number;
+  board_id: string;
+  title: string;
+  pinned: boolean;
+  featured: boolean;
+  reply_count: number;
+  created_at: string;
+}
+
+/** 审核台的「已过审帖」管理列表：置顶/精华只能作用在已过审的帖子上。 */
+export async function approvedRecent(db: D1Database, limit = 12): Promise<AdminPost[]> {
+  const rows = await db
+    .prepare(
+      `SELECT id, board_id, title, pinned, featured, reply_count, created_at
+         FROM posts WHERE status = 'approved'
+        ORDER BY created_at DESC, id DESC LIMIT ?1`,
+    )
+    .bind(limit)
+    .all<Row>();
+  return rows.results.map((r) => ({
+    id: n(r, 'id'),
+    board_id: s(r, 'board_id'),
+    title: s(r, 'title'),
+    pinned: n(r, 'pinned') !== 0,
+    featured: n(r, 'featured') !== 0,
+    reply_count: n(r, 'reply_count'),
+    created_at: s(r, 'created_at'),
+  }));
+}
+
+/** 置顶/精华：只动 approved 行；每次动作写 mod_log。列名来自常量映射。 */
+export async function setPostFlag(
+  db: D1Database,
+  id: number,
+  flag: 'pinned' | 'featured',
+  value: boolean,
+  nowIso: string,
+  ipH: string | null,
+): Promise<boolean> {
+  const column = flag === 'pinned' ? 'pinned' : 'featured';
+  const action = flag === 'pinned' ? (value ? 'pin' : 'unpin') : value ? 'feature' : 'unfeature';
+  const [res] = await db.batch([
+    db
+      .prepare(`UPDATE posts SET ${column} = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'approved'`)
+      .bind(value ? 1 : 0, nowIso, id),
+    logStmt(db, action, 'post', id, '', nowIso, ipH),
+  ]);
+  return (res?.meta.changes ?? 0) > 0;
+}
+
+export async function setBoardNotice(
+  db: D1Database,
+  board: string,
+  notice: string,
+  nowIso: string,
+  ipH: string | null,
+): Promise<boolean> {
+  const [res] = await db.batch([
+    db.prepare('UPDATE boards SET notice = ?1 WHERE id = ?2').bind(notice, board),
+    logStmt(db, 'notice', 'board', 0, board, nowIso, ipH),
+  ]);
+  return (res?.meta.changes ?? 0) > 0;
 }
 
 export interface OpenReport {
