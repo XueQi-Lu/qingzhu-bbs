@@ -202,6 +202,8 @@ console.log('\n发帖表单：图片 + 工具栏 + 颜文字');
   check('写明 2MB 上限', tea.body.includes('单张 ≤ 2 MB'));
   check('有 Markdown 工具栏', tea.body.includes('data-wrap="**"') && tea.body.includes('data-prefix=') && tea.body.includes('data-insert='));
   check('有颜文字按钮', tea.body.includes('data-insert="(´･ω･`)'));
+  check('文字工具带折叠命令', tea.body.includes('<details class="toolfold"') && tea.body.includes('<summary>'));
+  check('颜文字至少 16 个', (tea.body.match(/class="tool" data-insert="/g) ?? []).length >= 16, String((tea.body.match(/class="tool" data-insert="/g) ?? []).length));
   check('加载本站 compose.js', tea.body.includes('src="/assets/compose.js"'));
   check('CSP 放行 self 脚本', (tea.headers.get('content-security-policy') ?? '').includes("script-src 'self'"));
   check('主题帖提示一律先审', tea.body.includes('主题帖一律先审'));

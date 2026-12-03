@@ -50,10 +50,11 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <body>
 <header class="top">
   <div class="shell top-inner">
-    <a class="brand" href="/"><span class="glyph">神雷</span>BBS</a>
-    <nav class="nav"><a href="/">主板</a><a href="/b/log">日志</a><a href="/rss.xml">订阅</a><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
+    <a class="brand" href="/"><span class="glyph">神雷</span><b>BBS</b></a>
+    <nav class="nav"><a href="/">主板</a><a href="/b/log">日志</a><a href="/rss.xml">订阅</a><a href="https://www.luxueqi.cc.cd/">← 回草阁</a><span class="nav-status">SECTOR 01 / ONLINE</span></nav>
   </div>
 </header>
+${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 主题与图片先审 · 干净纯文本回复自动放行 · 不存原始 IP · 举报与作者删帖在帖内</span><span>九天玄刹 · 化为神雷 · 主题与图片先审 · 干净纯文本回复自动放行 · 不存原始 IP · 举报与作者删帖在帖内</span></div></div>`}
 <main class="shell">
 ${body}
 </main>

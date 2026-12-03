@@ -28,6 +28,8 @@ async function get(path, method = 'GET') {
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('主题与图片先审'));
+  check('主页有跑马灯', r.body.includes('class="ticker"'));
+  check('主页有窗口标题条', r.body.includes('class="window-bar"'));
 }
 
 // ---------------------------------------------------------------- 板块页
@@ -38,6 +40,12 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check(`含「${title}」`, r.body.includes(title));
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('链接指向 /post/ 或 /log/', r.body.includes('/post/') || r.body.includes('/log/'));
+}
+
+{
+  const r = await get('/b/tea');
+  console.log('\n板块页的窗口壳');
+  check('板块页有窗口标题条', r.body.includes('class="window-bar"'));
 }
 
 {

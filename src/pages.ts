@@ -19,12 +19,37 @@ export function fmt(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : CN.format(date);
 }
 
-function threadRow(t: Thread): string {
+const BINARY = Array.from({ length: 18 }, (_, i) =>
+  Array.from({ length: 72 }, (_, j) => ((i * 17 + j * 11) % 7 < 3 ? '1' : '0')).join(''),
+).join('\n');
+
+function windowHtml(title: string, body: string, index = '01'): string {
+  return `<section class="window">
+  <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">${esc(title)}</span><span class="window-index">${esc(index)}</span></div>
+  <div class="window-body">${body}</div>
+</section>`;
+}
+
+function heroHtml(): string {
+  return `<section class="bbs-hero">
+  <div class="binary-field" aria-hidden="true">${BINARY}</div>
+  <div class="hero-inner">
+    <p class="hero-tags"><span class="tag">BBS_01</span><span class="tag">ONLINE</span><span class="tag">主题/图片先审</span></p>
+    <h1 class="hero-title"><span>神雷</span> BBS</h1>
+    <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
+    <p class="hero-sub">黑白终端 · 无追踪 · 不存原始 IP · 干净纯文本回复自动放行</p>
+    <p class="hero-actions"><a class="cta solid" href="/b/tea">进入茶馆</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
+  </div>
+</section>`;
+}
+
+function threadRow(t: Thread, index: number): string {
   const href = esc(threadUrl(t));
   return `<li class="row${t.pinned ? ' pin' : ''}">
-  <a class="t" href="${href}">${t.pinned ? '[顶] ' : ''}${esc(t.title)}</a>
+  <span class="row-idx">${String(index + 1).padStart(2, '0')}</span>
+  <a class="t" href="${href}">${t.pinned ? '<span class="tag">置顶</span> ' : ''}${esc(t.title)}</a>
+  <span class="row-tags"><span class="tag">${t.reply_count} 回</span></span>
   <span class="meta"><span class="num">#${t.id}</span> · ${esc(t.author_name)} · ${esc(fmt(t.created_at))}</span>
-  <span class="reply">${t.reply_count} 回</span>
 </li>`;
 }
 
@@ -32,23 +57,23 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
   const rows = boards.length
     ? boards
         .map(
-          (bd) => `<li class="row board">
+          (bd, i) => `<li class="row board">
+  <span class="row-idx">${String(i + 1).padStart(2, '0')}</span>
   <a class="t" href="/b/${esc(bd.id)}">${esc(bd.name)}</a>
-  <span class="meta">${esc(bd.tagline)}${bd.locked ? ' · 只读' : ''}</span>
-  <span class="reply">${bd.threads} 帖</span>
+  <span class="row-tags"><span class="tag">${bd.threads} 帖</span>${bd.locked ? '<span class="tag">只读</span>' : ''}</span>
+  <span class="meta">${esc(bd.tagline)}</span>
 </li>`,
         )
         .join('\n')
     : '<li class="dim">（还没有板块）</li>';
 
   const latest = recent.length
-    ? recent.map(threadRow).join('\n')
+    ? recent.map((t, i) => threadRow(t, i)).join('\n')
     : '<li class="dim">（还没有过审的帖子）</li>';
 
-  return `<h1>主板</h1>
-<ul class="list">${rows}</ul>
-<h2>最新动态</h2>
-<ul class="list">${latest}</ul>`;
+  return `${heroHtml()}
+${windowHtml(`SECTORS / ${String(boards.length).padStart(2, '0')}`, `<ul class="list">${rows}</ul>`, '01')}
+${windowHtml('最新动态', `<ul class="list">${latest}</ul>`, '02')}`;
 }
 
 export interface WriteCtx {
@@ -122,6 +147,14 @@ const KAOMOJI = [
   '(；ω；)',
   '(￣ー￣)',
   '(・_・;)',
+  '(°∀°)',
+  '(￣ω￣)',
+  '(・∀・)',
+  '(￣^￣)',
+  '(゜-゜)',
+  '(￣□￣;)',
+  '(＾ω＾)',
+  '(・ω・)ノ',
 ];
 
 function toolbarHtml(): string {
@@ -129,8 +162,11 @@ function toolbarHtml(): string {
     ([value, label, mode]) => `<button type="button" class="tool" data-${mode}="${esc(value)}">${esc(label)}</button>`,
   ).join('');
   const kao = KAOMOJI.map((k) => `<button type="button" class="tool" data-insert="${esc(k)}">${esc(k)}</button>`).join('');
-  return `<div class="mdtool" role="group" aria-label="Markdown 命令">${md}</div>
-<div class="kaotool" role="group" aria-label="颜文字">${kao}</div>`;
+  return `<details class="toolfold" open>
+<summary><span>文字工具</span><span class="hint dim small">收起 / 展开</span></summary>
+<div class="mdtool" role="group" aria-label="Markdown 命令">${md}</div>
+<div class="kaotool" role="group" aria-label="颜文字">${kao}</div>
+</details>`;
 }
 
 /** 发帖 / 回帖表单。蜜罐字段填了就当成功（服务端丢弃），所以这里给它一个像样的名字。 */
@@ -168,7 +204,7 @@ function writeFormHtml(
     : '<p class="dim small">图片上传暂未开放（缺少 R2 绑定）。</p>';
 
   return `<details class="write">
-<summary>${esc(form.summary)}</summary>
+<summary><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(form.summary)}</span></summary>
 <form method="post" action="/submit" enctype="multipart/form-data" class="wform">
 ${hidden}
 <span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
@@ -208,15 +244,17 @@ function deleteForm(kind: 'post' | 'reply', id: number, label: string): string {
 
 export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx): string {
   const rows = data.threads.length
-    ? data.threads.map(threadRow).join('\n')
+    ? data.threads.map((t, i) => threadRow(t, i)).join('\n')
     : '<li class="dim">（这个板块还没有内容）</li>';
   const pager = pagerHtml(board.id, data.page, data.pages);
-  return `<h1>${esc(board.name)}</h1>
-<p class="dim">${esc(board.tagline)}${board.locked ? ' · 只读板块' : ''} · 共 ${data.total} 帖</p>
+  return `<header class="page-head">
+<p class="crumb"><a href="/">主板</a> / ${esc(board.name)}</p>
+<p class="hero-tags"><span class="tag">BOARD</span>${board.locked ? '<span class="tag">只读</span>' : ''}<span class="tag">${data.total} 帖</span></p>
+<h1>${esc(board.name)}</h1>
+<p class="dim">${esc(board.tagline)}</p>
+</header>
 ${write.notice}
-${pager}
-<ul class="list">${rows}</ul>
-${pager}
+${windowHtml(`BOARD / ${board.name}`, `${pager}<ul class="list">${rows}</ul>${pager}`, '01')}
 ${writeFormHtml(write, {
   intent: 'post',
   boardId: board.id,
@@ -265,17 +303,24 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
         `${thread.nextId ? ` <a href="/post/${thread.nextId}">下一贴 #${thread.nextId} →</a>` : ''}</nav>`
       : '';
 
-  return `<p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
+  return `<header class="page-head">
+<p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
+<p class="hero-tags"><span class="tag">THREAD</span><span class="tag">#${thread.id}</span>${thread.image_id ? '<span class="tag">图</span>' : ''}</p>
 <h1>${esc(thread.title)}</h1>
 <p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
+</header>
 ${write.notice}
 ${postOwner ? deleteForm('post', thread.id, '删除这贴') : ''}
-<article class="post">
+${windowHtml(
+  `THREAD / #${thread.id}`,
+  `<article class="post">
   <div class="md">${main.html}</div>
   ${thread.image_id ? `<img class="post-img" src="/img/${thread.image_id}" alt="帖子图片" loading="lazy">` : ''}
 </article>
 <ol class="replies">${replies.length ? replies.join('\n') : '<li class="dim">（还没有回复）</li>'}</ol>
-${nav}
+${nav}`,
+  '01',
+)}
 ${writeFormHtml(write, {
   intent: 'reply',
   boardId: thread.board_id,
