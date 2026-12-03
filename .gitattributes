@@ -1,0 +1,5 @@
+# 构建发生在 Cloudflare 的 Linux 上，仓库里统一 LF，避免 Windows 检出把文件改成 CRLF
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+*.jpg binary

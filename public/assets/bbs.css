@@ -1,0 +1,197 @@
+/* 黑白终端语言，取自作品集的 token：void #000 / paper #fff / ash #0a0a0a / smoke #141414。
+   字体全部自托管；VT323 没有中文字形，所以中文由 Fusion Pixel 12px 接手。 */
+
+@font-face {
+  font-family: 'VT323';
+  src: url('/fonts/vt323-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fusion Pixel 12px';
+  src: url('/fonts/fusion-pixel-12px-mono-zh_hans.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --void: #000;
+  --paper: #fff;
+  --ash: #0a0a0a;
+  --smoke: #141414;
+  --line: rgb(255 255 255 / 0.15);
+  --dim: rgb(255 255 255 / 0.5);
+  --faint: rgb(255 255 255 / 0.28);
+  --mono: 'JetBrains Mono', 'Fusion Pixel 12px', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --display: 'VT323', 'Fusion Pixel 12px', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--void);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--paper);
+  color: var(--void);
+}
+
+:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.shell {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 60rem;
+  padding: 0 1.25rem;
+}
+
+.top {
+  border-bottom: 1px solid var(--line);
+  padding: 0.9rem 0;
+}
+
+.top-inner {
+  display: flex;
+  align-items: baseline;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.brand {
+  font-family: var(--display);
+  font-size: 2rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  color: var(--paper);
+}
+
+.brand .glyph {
+  border: 1px solid var(--paper);
+  padding: 0 0.2em;
+  margin-right: 0.35em;
+}
+
+.nav {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.85rem;
+}
+
+a {
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.nav a {
+  color: var(--dim);
+  text-decoration: none;
+}
+
+.nav a:hover {
+  color: var(--paper);
+  text-decoration: underline;
+}
+
+h1 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(1.9rem, 6vw, 2.6rem);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  margin: 1.6rem 0 0.6rem;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--smoke);
+  padding: 0.05em 0.35em;
+  border: 1px solid var(--line);
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.num {
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-pending {
+  color: var(--faint);
+}
+
+.st-approved {
+  color: var(--paper);
+}
+
+.st-rejected,
+.st-deleted {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+ul.probe {
+  list-style: none;
+  margin: 1.4rem 0 3rem;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+ul.probe li {
+  border-bottom: 1px solid var(--line);
+  padding: 0.5rem 0;
+  font-size: 0.85rem;
+}
+
+.foot {
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.78rem;
+  padding: 1.2rem 0 2.5rem;
+}
+
+.foot p {
+  margin: 0 auto;
+  max-width: 60rem;
+  padding: 0 1.25rem;
+}
+
+@media (max-width: 40rem) {
+  body {
+    font-size: 14px;
+  }
+}

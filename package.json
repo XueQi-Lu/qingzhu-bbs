@@ -1,0 +1,18 @@
+{
+  "name": "personal-bbs",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Terminal-style BBS for bbs.luxueqi.cc.cd — Cloudflare Pages Functions + D1, server-rendered, zero client JS.",
+  "scripts": {
+    "dev": "wrangler pages dev --persist-to .wrangler/state --port 8787",
+    "typecheck": "tsc --noEmit",
+    "db:apply:local": "wrangler d1 execute bbs-local --local --file=./migrations/0001_init.sql",
+    "db:apply:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.170.0"
+  }
+}
