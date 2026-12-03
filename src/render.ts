@@ -59,6 +59,7 @@ ${body}
 </main>
 <footer class="foot">
   <p>Lu Xueqi · @ailciat · 发言为访客匿名提交，先审后放。</p>
+  ${path.startsWith('/admin') ? '' : '<p class="dim small">本站为个人站点，内容由访客发布，不代表站长立场；发现违规内容请点帖子或回复旁的「举报」反馈。</p>'}
 </footer>
 </body>
 </html>
@@ -173,6 +174,47 @@ export function submitMethodNotAllowed(path: string): Response {
     }),
     405,
     { Allow: 'POST' },
+  );
+}
+
+/** 删帖这类「只可能由本站表单发起」的入口，GET 也回 405，而不是让人以为可以点进来。 */
+export function postOnly(path: string, message = '这个入口只接受表单 POST。'): Response {
+  return html(
+    page({
+      title: '405 · 这个入口只收 POST',
+      path,
+      body: `<h1>405</h1>
+<p class="dim">${esc(message)}</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    405,
+    { Allow: 'POST' },
+  );
+}
+
+export function forbidden(path: string, message = '这个动作不被允许。'): Response {
+  return html(
+    page({
+      title: '403 · 不能这么做',
+      path,
+      body: `<h1>403</h1>
+<p class="dim">${esc(message)}</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    403,
+  );
+}
+
+export function badRequest(path: string, message = '这个请求的形状不对。'): Response {
+  return html(
+    page({
+      title: '400 · 请求形状不对',
+      path,
+      body: `<h1>400</h1>
+<p class="dim">${esc(message)}</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    400,
   );
 }
 

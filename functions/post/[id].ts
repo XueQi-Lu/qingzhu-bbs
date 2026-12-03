@@ -21,7 +21,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${thread.title} · 神雷 BBS`,
       description: thread.title,
       path: canonical,
-      body: threadHtml({ thread, board: board ?? undefined }, buildWriteCtx(env, request)),
+      body: threadHtml({ thread, board: board ?? undefined }, await buildWriteCtx(env, request)),
     }),
   );
 };

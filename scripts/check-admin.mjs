@@ -149,6 +149,7 @@ d1(`DELETE FROM replies WHERE ip_hash IN (${probeHashes.join(',')}) OR body_md I
 // 别的套件跑完后要重跑 fixture 再验前台，pending 行不受影响（它们本来就只被本套件读）。
 d1(`DELETE FROM posts WHERE status='pending'`);
 d1(`DELETE FROM replies WHERE status='pending'`);
+d1(`DELETE FROM reports`);
 d1(`DELETE FROM mod_log`);
 // 一条已过审的楼，专门用来挂回复（/submit 只接受往 approved 帖子回帖）。ip_hash 给的是占位桶，
 // 用 198.51.100.21——不在提交场景里，免得这条预置行混进某个来源的额度计数。

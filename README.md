@@ -10,6 +10,9 @@
 - **先审后放**：任何写入落库时都是 `pending`，前台查询只取 `approved`。你在 `/admin` 里点通过，内容才出现。
 - **审核走三桶字库**：`deny`（色情/暴恐/涉枪涉爆）、`priority`（政治/反动/民生/贪腐/疫情/广告/其他）、`allow`（我们自己的减除表）。**命中只排队、不等于判完**，政治类一律不因词表判负；词库细节见下面的「审核词库从哪来」。
 - **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 昵称 / 签名 cookie 三维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
+- **举报入口**：帖子与回复旁各有一个「举报」，只报已过审的内容；同来源同目标当天只收一次，每来源每日 10 条上限。举报不进前台，只进 `/admin` 的待处理列表。
+- **作者删自己的帖**：凭发帖时服务端下发的那枚签名 cookie（`bbs_vid`），能收回自己的 pending/approved 帖子或回复；删回复会把楼上的计数重算。换设备或清 cookie 就删不了——没有做每帖删除密码。
+- **页脚免责**：公开页脚写明「个人站点、访客内容不代表站长、发现违规点举报」；审核台不显示这句。
 - `/log` 从作品集搬进来，作为你自己的板块；作品集那边留 301。
 
 ## 选型理由
@@ -56,7 +59,9 @@ functions/        Pages Functions（文件即路由）；只有动态页
   post/[id].ts    帖子详情（按楼号）
   log/[slug].ts   从作品集搬来的长文，保住 /log/<slug> 原地址
   submit.ts       唯一的写入口：发帖与回帖都走它（intent 区分），只认 POST
-  admin/index.ts  审核台首页（待审队列 + 动作处理），只导出通用 onRequest：GET 看队列、POST 下动作
+  report.ts       举报页：GET 看表单、POST 落库；只认 urlencoded
+  delete.ts       作者删自己的帖：只认 POST，身份是签名访客 cookie
+  admin/index.ts  审核台首页（待审队列 + 待处理举报 + 动作处理），只导出通用 onRequest：GET 看、POST 下动作
   admin/login.ts  口令页与登录 POST（限流、发会话都在这）
   admin/logout.ts 只认同源 POST，动作就是把会话 cookie 置空
   rss.xml.ts      最近 20 帖
@@ -65,14 +70,18 @@ migrations/       D1 的 SQL，按序号应用
   0001_init.sql   boards / posts / replies / reports / mod_log / settings + 12 个索引
   0002_boards.sql 茶馆 / 技术 / 日志 三个板块
   0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
+  0004_reports.sql  reports 补 detail / ip_hash + 去重与每日上限索引
 src/
-  render.ts       esc() + HTML 页壳 + Response 工厂 + 安全头（含 303/405/413/415/503）+ adminHtml() 的 no-store
-  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单与错误码文案表
+  render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
+  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口
   write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 扫词 → 落库
+  reports.ts      举报：目标读取、理由枚举、去重与每日上限、落库
+  deletion.ts     删帖：验签名 cookie、软删、回复结算、mod_log
+  forms.ts        只收 urlencoded 的小工具（举报 / 删帖共用）
   lexicon.ts      匹配器：NFKC+小写规范化、trie 子串、`~` 词边界、SCAN_LIMIT=8000、TERMS_CAP=12
   lexicon-data.ts 编译进 bundle 的词表（deny 1119 / priority 2517 + 上游 commit 元信息），由生成脚本产出
-  moderation.ts   审核台数据层：待审队列、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
-  admin.ts        审核台本身：会话签发与校验、限流、队列渲染、命中高亮、三动作
+  moderation.ts   审核台数据层：待审队列、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
+  admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染、命中高亮、三动作 + 举报三动作
   queries.ts      数据层：每个前台页一次 batch()，一律只取 approved
   markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条
   feeds.ts        RSS 2.0 与 sitemap
@@ -90,8 +99,9 @@ scripts/
   check-write-negative.mjs  两台负例实例：always-fail 密钥判负 / 密钥没配时入口关闭
   check-lexicon.mjs         匹配器断言（直接 import src/lexicon.ts）+ 扫描 CPU 实测
   check-admin.mjs           审核台断言：未登录不泄漏、口令、会话、限流、队列排序高亮、三动作、退出
+  check-reports.mjs         举报 / 作者删帖 / 页脚免责：125 条断言（页面真表单、去重上限、归属、结算）
 public/
-  assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台的队列卡片
+  assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台的队列卡片 + 举报表单与删帖确认
   fonts/          VT323 / JetBrains Mono / Fusion Pixel 12px（中文像素回退）+ OFL 许可证
   404.html        静态 404
   _headers        静态资源的 CSP 与缓存策略（Functions 的响应吃不到，见实测）
@@ -117,11 +127,12 @@ npm run db:fixture:write             # 追加只读板块 + 归档帖（回帖�
 npm run check:write                  # 写入与限流断言，会自己播种 43 行再收口
 npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
-npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口（跑在最后）
+npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口
+npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台，放最后
 ```
 
 `--local` 的 D1 落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。
-`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那三条。
+`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那四条。
 **一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
 起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，五个 check 脚本都吃这个变量（本轮实测跑在 8793）。
 审核台的本地口令是 `wrangler.json` 里的占位值 `local-only-admin-key-not-a-real-secret`，**线上必须在 Cloudflare 后台配一条真的强随机 `ADMIN_KEY`**（本机不代配、也不经对话）。没配、或还是占位值时 `/admin` 整站返回 503 并说明原因，前台读帖不受影响；缺 `AUTH_SALT` 同样关（登录失败要按 `ip_hash` 计窗口，没盐就只能记裸 IP 的无盐哈希，那不如不记）。
@@ -136,6 +147,20 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.5 实测记录（2026-12-04，本地）
+
+工具链：`wrangler 4.170.0` / `workerd 1.20261129.1` / `typescript 5.9.3`，dev 跑在 **8787**。
+
+- **断言**：`check:local` **80 / 0**、`check:injection` **41 / 0**、`check:write` **122 / 0**、`check:lexicon` **61 / 0**、`check:admin` **115 / 0**、`check:reports` **125 / 0**，合计 **544 条**。`npx tsc --noEmit` 干净。`npm run lexicon:check` 输出「36 个代码/内容文件里命中 0 个词」；README 提及（不计误伤）：adult、porn、炸药、出售炸药、疫情、代理；三份词表产物仍与上游钉死的版本一致。
+- **反向验证（先证明断言会失败）**：把三处故意改坏——举报列表 `ORDER BY created_at` 改成 `DESC`、删回复时去掉楼上 `reply_count` 结算、删帖的 SELECT/UPDATE 去掉 `author_hash` 条件——`check:reports` 得到 **121 通过 / 4 失败**，红的正好是「举报按提交时间从早到晚」「楼上计数结算为 0」「删别人的帖 403」「别人的帖状态没变」。改回后同一套件 **125 / 0**。这是 M-B3 那条「一条永远为真的断言比没有断言更坏」的继续。
+- **举报的写路径**：`POST /report` 一次 **1 次 SELECT + 1 次 INSERT**。那条 SELECT 同时验「目标是不是 approved（回复还要楼上 approved）」「同来源同目标当天有没有报过」「今天这个来源报了几条」；重复提交返回 `done=1` 不落库，第 11 条返回 `e=rate`。表单 32 KB、理由固定枚举（`spam / abuse / nsfw / illegal / privacy / other`）、补充说明 500 字、联系方式 120 字；时间戳 3 秒～6 小时。**举报不走 Turnstile**：它是低风险动作，人机验证只会让人放弃；防刷靠去重 + 每来源每日 10 条，最坏只灌满 `reports` 表，不公开任何东西。
+- **目标只认已过审**：pending / deleted / 不存在的目标一律 404，不解释「还没过审」；回复举报会显示楼上标题与回复原文（转义后的原文，不渲染 Markdown）。举报页 `Cache-Control: no-store` + `X-Robots-Tag: noindex`，零自有 JS。
+- **审核台的举报列表**：一次 `/admin` 视图 **4 次 D1 调用**（待审队列 batch、统计 batch、举报列表、最近处理），Free 档每次调用 50 次的上限用掉 4 次。举报按 `created_at ASC, id ASC`（先来先看），最多显示 20 条；卡片带目标状态（已过审 / 待审 / 已删除 / 已驳回）、理由、补充说明、联系方式与转义后的正文片段。三个动作：`report_handle`（已处理）、`report_dismiss`（忽略）、`delete_target`（删除内容并结案）。`delete_target` 只删 pending/approved，删回复会结算楼上，然后写两行 `mod_log`（`delete` actor=admin reason=from_report、`report_handle`）；目标已经 deleted/rejected 时只结案，不重复写删除日志，卡片也不再给这个按钮。
+- **作者删帖**：`POST /delete` 一次 **1 次 SELECT + 1 次 batch**。只认 urlencoded、8 KB；身份是 `bbs_vid`（HMAC 签名，服务端只存 `author_hash`）。pending/approved 可删，删回复重算楼上，deleted 幂等返回成功，rejected 403；没有 cookie / 伪造签名 / 别人的内容一律 403。`mod_log` 记 `actor='author'`、`reason='self'`，不记原始 IP。CSRF 靠 `SameSite=Lax`：跨站 POST 带不上这枚 cookie。
+- **页脚免责**：主板、板块、帖子、`/log`、举报页都带「个人站点、访客内容不代表站长、发现违规点帖子或回复旁的举报」；`/admin` 不显示。帖子/回复旁按归属分流：不是作者给「举报」，作者本人给「删除」。
+- **跑出来的一个真误伤（词库自查）**：第一版理由码用了 `porn`，`lexicon:check` 在 `src/reports.ts` 命中 `~porn`；改成 `adult` 又命中 `~adult`。最后用 `nsfw`（上游词表里没有），展示仍是「色情」，**allow.txt 不动**——不为了让自查数字好看而放过真实内容里的相关英文词。
+- **已知缺口（都写进「已知代价」）**：删帖身份绑 cookie，换设备/清 cookie 就删不了；待审帖作者能用 `/delete` 收回，但前台看不到它，页面上没有入口；举报只按 IP 哈希限流，没有绑定访客 cookie；举报列表只显示最近 20 条，没有分页/批量；举报不进词库扫描（理由是枚举，说明是审核员看的原文）。
 
 ## M-B3 实测记录（2026-12-04，本地）
 
@@ -155,8 +180,9 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **D1 次数数得过来**：一次队列视图 = 3 次调用（队列 `batch()` 打包列表+COUNT、统计 `batch()`、最近处理），一次动作 = 1 次 `batch()`（状态迁移 + 回复所在楼的 `reply_count`/`last_reply_at` 结算 + `mod_log` 一行）。Free 档每次调用 50 次的额度用掉 3 次。
 - **老数据不回填**：M-B2 期间提交的 pending 行没有扫过，`flag_level` 留在 0，队列尾部。重扫一遍等于把「别人语境的词表」追加判定到已经人工看过的位置上——人工看过就是看过，这条写进 `0003_flags.sql` 的注释。
 - **`0003_flags.sql` 只能跑一次**：SQLite 没有 `ADD COLUMN IF NOT EXISTS`，重跑报 `duplicate column name`。故意不写幂等版本——幂等分支会把「跑没跑过」这件事藏起来。本地重来直接删 `.wrangler/state`。而 `rm -rf .wrangler` 在 dev 还在跑时报 `Device or resource busy`（cache/d1/kv/r2/observability 那几个 sqlite 被 workerd 占着）并且会把 server 弄死；正确顺序是先杀进程树（`Get-CimInstance Win32_Process -Filter "Name='workerd.exe'"` 看父 PID）再删。
+- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。
 - **实拍**：in-app Browser 走通「口令进 → 队列（重词卡片排在最前、命中词高亮、chip 写着撞了几个词、每条三个动作）→ 处理一条 → 前台出现它 → 退出」。截图没有落盘（`docs/assets/` 里只有 M-B1 那 6 张），所以这一条只是过程记录，不是产物。
-- **M-B3 没做的**：自动过审开关、举报入口（`reports` 表建好了但没入口）、作者删自己的帖（访客 cookie 已经预留了身份）、页脚免责声明。这些等你说，我不自己加。
+- **M-B3 没做的**：自动过审开关仍未做。举报入口、作者删自己的帖、页脚免责声明已在 M-B3.5 补上。
 
 ## M-B2 实测记录（2026-12-04，本地）
 
@@ -223,6 +249,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **拼音缩写必须卡词边界**（这条最费手）：第一版按纯子串匹配，自查本仓库 24 个源文件就命中 12 个词——`www`、`js`、`sm`、`av`、`bt`、`rfa`、`ma`、`ly` 全是拼音首字母式条目，加上「网络」「复制」「限量」。改法是：纯字母且 ≤3 个字符的条目一律丢（光「其他词库」就丢 18 条），≥4 个字符的加 `~` 前缀，**匹配器要按词边界处理带 `~` 的词**。补完规则、再用 `allow.txt` 摘掉那三个中文误伤之后，同一轮自查 **命中 0 个词**。
 - **体积**（`ls -l` 的真实字节数）：`lexicon/deny.txt` 14 860、`lexicon/priority.txt` 27 842、`lexicon/allow.txt` 402；编译进 bundle 的 `src/lexicon-data.ts` 49 873。跟着 Functions 代码走，不占 D1 额度、不在请求里联网。10 ms CPU 预算下，词表在 isolate 里编成 trie 一次并缓存，扫描长度设上限（`SCAN_LIMIT = 8000`），超限部分照常入库、只在 flags 里记一个 `x:1`。实测最坏输入 **0.61 ms/次**，见下面的 M-B3 记录。
 - 上游的 `Organized/`「整理版」目录现在是空的（`政治类型.txt` 只有 1 字节，README 写「即将迎来重大更新」）；`ThirdPartyCompatibleFormats/TrChat/SensitiveLexicon.json` 是 `{lastUpdateDate:"2025-07-25", words:[…]}` 的扁平表、没分类，都不采用。
+- **M-B3.5 的自查误伤**：举报理由码第一版写 `porn`，命中 `~porn`；改 `adult` 又命中 `~adult`。最后用 `nsfw`（上游没有），展示仍是「色情」，`allow.txt` 保持 3 条不动。理由码是内部枚举，不该为了自查数字去牺牲真实内容的匹配。
 - **还没做的**：简繁互通（上游个别表自带繁体对，我们不做转换）、`法1轮2功` 这类字符插入混淆（靠匹配器的规范化，M-B3 定口径）、以及 `allow.txt` 的长期维护——词表是别人的语境，站是我的语境，误伤只会随内容增多而冒出来，所以自查脚本要定期重跑，命中数不是 0 就是提示。
 
 ## 里程碑
@@ -233,7 +260,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B1 | 只读论坛：三层页面 SSR、把 `/log` 文章灌进 D1、RSS/sitemap/404 | 完成（本地，未推）。`/log` 灌数据这步没东西可搬，见上面的实测 |
 | M-B1+ | 注入面扫描：HTML / XML / 响应头三条输出路径 | 完成（本地，未推）。41 条断言，修掉 C0 进 RSS 这一条 |
 | M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 完成（本地，未推）。114 条写入断言 + 15 条负例，修掉蜜罐反向、只读板块绕过、匿名共用昵称桶、最小间隔取错基准四条 |
-| M-B3 | 审核台 `/admin`：待审队列按 flags 排序 + 命中高亮、通过/驳回/删除写进 mod_log、提交时扫词落 flags | 完成（本地，未推）。词库 deny 1119 / priority 2517 / allow 3，匹配器 61 条 + 审核台 115 条断言；写路径仍 2 次 D1，最坏扫描 0.61 ms。**举报入口没做**（`reports` 表在，入口等你说） |
+| M-B3 | 审核台 `/admin`：待审队列按 flags 排序 + 命中高亮、通过/驳回/删除写进 mod_log、提交时扫词落 flags | 完成（本地，未推）。词库 deny 1119 / priority 2517 / allow 3，匹配器 61 条 + 审核台 115 条断言；写路径仍 2 次 D1，最坏扫描 0.61 ms。举报/删帖/免责在 M-B3.5 补上；自动过审仍未做 |
+| M-B3.5 | 举报入口 + 作者删帖 + 页脚免责：只报已过审内容、同目标/每日上限、审核台三动作、签名 cookie 删自己的帖 | 完成（本地，未推）。125 条断言；反向验证 4 条预期失败；举报/删帖各 2 次 D1，审核台 4 次 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
@@ -246,7 +274,10 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - 链接最多 2 条，`rel="nofollow ugc noopener"`；只放 `^https?://`（HTML 实体写法在 marked 解完实体后照样被挡）；不许图片、不许 iframe（CSP 也拦着）。
 - CSP `default-src 'none'`，只放开 challenges.cloudflare.com 的脚本与框架；`form-action 'self'`。静态侧写在 `_headers`，函数侧写在 `src/render.ts`，两份保持一致（`_headers` 管不到 Functions）。
 - **写入路径的边界（M-B2 落地版）**：`POST /submit` 只认 POST（其余 405 + `Allow: POST`）；`Content-Type` 不是 urlencoded → 415；体超 256 KB → 413；返回值一律走 303 + 固定错误码表，用户可控文本不进 HTML、也不回显。蜜罐命中当「成功」处理（假回执，不落库），超限是明确拒绝而不是截断放行。CSRF 靠三样：CSP `form-action 'self'`、cookie `SameSite=Lax`（跨站 POST 带不上）、以及签名 cookie 本身只授予「这是我发过的」而不是任何权限；没有再叠一层 `Origin` 校验——它能挡的东西这三样已经挡了。
+- **举报路径的边界（M-B3.5 落地版）**：只报 approved 目标（回复还要求楼上 approved），其余一律 404；只吃 urlencoded、32 KB；理由固定枚举；说明/联系方式清洗后落库；`ip_hash` 按 UTC 日滚动、不存原始 IP；同目标当天去重、每来源每日 10 条；举报页 no-store/noindex、零自有 JS；审核台以转义原文展示，不渲染 Markdown。
+- **作者删帖的边界（M-B3.5 落地版）**：只认 POST、urlencoded、8 KB；身份是 HMAC 签名的 `bbs_vid`，服务端只存 `author_hash`；pending/approved 可删、deleted 幂等、rejected 403；删回复结算楼上；没有/伪造 cookie 一律 403；`mod_log` 记 actor=author、reason=self；CSRF 靠 `SameSite=Lax`（跨站 POST 带不上 cookie），没有再加 Origin 校验。
 - **审核台的边界（M-B3 落地版）**：`ADMIN_KEY` 没配或还是占位值 → `/admin` 全站 503，前台读帖不受影响（原因只 `console.warn`，页面上不写缺了哪个变量）。会话是 `ADMIN_KEY` 签的 HMAC，不含口令也不含 `AUTH_SALT`，`Path=/admin` + `HttpOnly` + `SameSite=Strict` + https 下 `Secure`，8 小时；未登录 401 且不含任何待审字节；动作只吃 urlencoded（>8 KB → 415）并校验 `action`/`kind`/`id` 三个枚举与形状，非法参数退回 `?e=bad`，不进 SQL 也不进 HTML。`mod_log` 记动作和 `ip_hash`，不记原始 IP。审核页一律 `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` + `<meta name="robots">`（`adminHtml()` 统一带，不靠调用方记得传）。
+- **审核台举报动作的边界（M-B3.5）**：与队列动作共用会话、同源检查和枚举校验；`delete_target` 只认举报行里存的 `target_type`/`target_id`，不认表单隐藏字段；只删 pending/approved，删回复结算；目标已删除/驳回时只结案；举报动作把举报理由写进 `mod_log.reason`，从举报删内容写 `from_report`。
 - 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（要靠它让作者删自己的帖，这条还没做）。
 - `AUTH_SALT` 没配就拒绝写入，而不是退化成固定盐。
 - **不做浏览器指纹**。它要发帖页跑采集脚本（放弃零 JS），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——因为先审后放决定了冲击波灌不满站点、只会灌满待审队列和 D1 的 10 万行写/天。
@@ -257,4 +288,5 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - `fusion-pixel-12px-mono-zh_hans.woff2` 是 **689 KB**（实测文件大小）。VT323 和 JetBrains Mono 都没有中文字形，中文只能靠它；子集化（按常用字裁）值得做，但会牺牲生僻字，先按原样上线。
 - 先审后放的直接后果是「你没看到 = 论坛是空的」。自动过审开关**没做**：它要先有「这个昵称是我」的可靠身份（访客 cookie 那条链路还没接完），否则等于给任何署名叫某名的人开后门。现在 `settings` 表里留着位置，默认全审。
 - 审核台是「一个人看队列」的设计：没有角色、没有批量操作、没有撤回。真到需要多人或撤销时再改，现在加等于猜需求。
-- 挂在你个人域名下的公开可写站，页脚免责声明 + 举报入口是必需项，不是装饰。
+- 页脚免责与举报入口已补（M-B3.5）。删帖身份绑定发帖时那枚 cookie：换设备/清 cookie 就删不了；没有做每帖删除密码。待审帖作者能通过 `POST /delete` 收回，但前台看不到它，页面上没有入口。
+- 举报只按 IP 哈希限流，没有绑定访客 cookie；同一人换 IP 仍可再报（每天 10 条/来源）。举报列表只显示最近 20 条，没有分页与批量处理；举报不进词库扫描（理由是枚举，说明是审核员看的原文）。

@@ -59,10 +59,13 @@ export interface WriteCtx {
   ts: number;
   /** noticeHtml() 的结果，URL 里的错误码只映射成我们自己的话。 */
   notice: string;
+  /** 当前访客的 author_hash（来自签名 cookie）；没有合法 cookie 时是空串。只用于判断归属。 */
+  viewerHash: string;
 }
 
 const NOTICES: Record<string, string> = {
   done: '收到了，这条先进待审队列；放行后就出现在这里。',
+  deleted: '已删除。',
   fast: '提交得太快，等几秒钟再发一次。',
   stale: '这个表单开太久了，刷新页面重新填。',
   turnstile: '人机验证没通过，刷新页面再试一次。',
@@ -81,10 +84,12 @@ const NOTICES_FALLBACK = '这条没发出去，刷新页面再试一次。';
  * 用户可控文本一律不进 HTML——这是 PRG 唯一敢把 query 带进页面的地方。
  */
 export function noticeHtml(query: URLSearchParams): string {
-  if (query.get('done') === '1') return noticeBlock(NOTICES['done'] ?? NOTICES_FALLBACK, false);
+  const done = query.get('done') ?? '';
+  if (done === '1') return noticeBlock(NOTICES['done'] ?? NOTICES_FALLBACK, false);
+  if (done === 'deleted') return noticeBlock(NOTICES['deleted'] ?? NOTICES_FALLBACK, false);
   const code = query.get('e') ?? '';
   if (!code) return '';
-  return noticeBlock(NOTICES[code] ?? NOTICES_FALLBACK, true);
+  return noticeBlock(Object.hasOwn(NOTICES, code) ? (NOTICES[code] ?? NOTICES_FALLBACK) : NOTICES_FALLBACK, true);
 }
 
 function noticeBlock(text: string, err: boolean): string {
@@ -119,7 +124,6 @@ function writeFormHtml(
 
   return `<details class="write">
 <summary>${esc(form.summary)}</summary>
-${write.notice}
 <form method="post" action="/submit" class="wform">
 ${hidden}
 <span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
@@ -134,6 +138,26 @@ ${widget}
 </details>`;
 }
 
+/** 只有「签名 cookie 解出来的哈希」和「落库的作者哈希」都非空且相等，才把删除入口给出去。 */
+function canDelete(authorHash: string, viewerHash: string): boolean {
+  return viewerHash !== '' && authorHash !== '' && authorHash === viewerHash;
+}
+
+function reportLink(kind: 'post' | 'reply', id: number): string {
+  return `<a class="dim small" href="/report?kind=${kind}&amp;id=${id}">举报</a>`;
+}
+
+function deleteForm(kind: 'post' | 'reply', id: number, label: string): string {
+  return `<details class="del"><summary>${esc(label)}</summary>
+<form method="post" action="/delete" class="delbar">
+<input type="hidden" name="kind" value="${kind}">
+<input type="hidden" name="id" value="${id}">
+<button class="btn" type="submit">确认删除</button>
+</form>
+<p class="dim small">删除后这一条不再显示，操作不可撤销。</p>
+</details>`;
+}
+
 export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx): string {
   const rows = data.threads.length
     ? data.threads.map(threadRow).join('\n')
@@ -141,6 +165,7 @@ export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx): stri
   const pager = pagerHtml(board.id, data.page, data.pages);
   return `<h1>${esc(board.name)}</h1>
 <p class="dim">${esc(board.tagline)}${board.locked ? ' · 只读板块' : ''} · 共 ${data.total} 帖</p>
+${write.notice}
 ${pager}
 <ul class="list">${rows}</ul>
 ${pager}
@@ -171,11 +196,15 @@ export interface ThreadViewInput {
 
 export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx): string {
   const main = renderMarkdown(thread.body_md);
+  const postOwner = canDelete(thread.author_hash, write.viewerHash);
   const replies = thread.replies.map(
     (r, i) => {
       const body = renderMarkdown(r.body_md);
+      const owner = canDelete(r.author_hash, write.viewerHash);
+      const report = owner ? '' : ` · ${reportLink('reply', r.id)}`;
       return `<li class="reply-item">
-  <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)} · ${esc(fmt(r.created_at))}</div>
+  <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)} · ${esc(fmt(r.created_at))}${report}</div>
+  ${owner ? deleteForm('reply', r.id, '删除这楼') : ''}
   <div class="md">${body.html}</div>
 </li>`;
     },
@@ -189,7 +218,9 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
 
   return `<p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
 <h1>${esc(thread.title)}</h1>
-<p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复</p>
+<p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
+${write.notice}
+${postOwner ? deleteForm('post', thread.id, '删除这贴') : ''}
 <article class="post">
   <div class="md">${main.html}</div>
 </article>

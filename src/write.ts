@@ -85,14 +85,21 @@ export function writesEnabled(env: Env): { open: boolean; reason: string } {
   return { open: true, reason: '' };
 }
 
-/** 页面侧只需要知道「表单要不要渲染、用哪个站点密钥、这次是回到哪条提示」。 */
-export function buildWriteCtx(env: Env, request: Request): WriteCtx {
+/** 页面侧只需要知道「表单要不要渲染、用哪个站点密钥、这次是回到哪条提示、这条是不是你发的」。 */
+export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCtx> {
   const gate = writesEnabled(env);
+  // 删帖归属与「写入是否开放」解耦：Turnstile 没配时前台不能发言，但作者仍该能收回自己的帖子。
+  let viewerHash = '';
+  if (env.AUTH_SALT) {
+    const vid = await verifyVisitor(env.AUTH_SALT, readCookie(request.headers.get('Cookie'), VISITOR_COOKIE));
+    if (vid) viewerHash = await authorHash(env.AUTH_SALT, vid);
+  }
   return {
     open: gate.open,
     sitekey: gate.open ? (env.TURNSTILE_SITEKEY ?? '') : '',
     ts: Math.floor(Date.now() / 1000),
     notice: noticeHtml(new URL(request.url).searchParams),
+    viewerHash,
   };
 }
 

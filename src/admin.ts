@@ -22,15 +22,22 @@ import {
   moderate,
   MOD_ACTIONS,
   noteLogin,
+  openReports,
+  OPEN_REPORTS_LIMIT,
   pendingQueue,
   queueSize,
   queueStats,
   recentActions,
+  resolveReport,
+  REPORT_ACTIONS,
   type ModAction,
+  type OpenReport,
   type QueueFilters,
   type QueueItem,
   type QueueStats,
+  type ReportAction,
 } from './moderation';
+import { reasonLabel, targetHref } from './reports';
 
 export const ADMIN_COOKIE = 'bbs_admin';
 const SESSION_TTL_SECONDS = 8 * 3600;
@@ -273,6 +280,54 @@ function actionForm(item: QueueItem, filters: QueueFilters): string {
 }
 
 const LABEL: Record<ModAction, string> = { approve: '通过', reject: '驳回', delete: '删除' };
+const DONE_LABEL: Record<string, string> = {
+  approve: '通过',
+  reject: '驳回',
+  delete: '删除',
+  report_handle: '处理',
+  report_dismiss: '忽略',
+  delete_target: '删除并结案',
+};
+const RECENT_LABEL: Record<string, string> = {
+  approve: '通过',
+  reject: '驳回',
+  delete: '删除',
+  report_handle: '已处理',
+  report_dismiss: '已忽略',
+};
+const TARGET_STATUS: Record<string, string> = {
+  approved: '已过审',
+  pending: '待审',
+  rejected: '已驳回',
+  deleted: '已删除',
+};
+const targetLabel = (type: string): string => (type === 'reply' ? '回复' : type === 'report' ? '举报' : '帖');
+
+function reportCard(r: OpenReport, filters: QueueFilters): string {
+  const href = targetHref({ kind: r.target_type, id: r.target_id, post_id: r.post_id, slug: r.slug });
+  const status = Object.hasOwn(TARGET_STATUS, r.target_status) ? (TARGET_STATUS[r.target_status] ?? '目标不存在') : '目标不存在';
+  const title = r.title || '（目标已不存在）';
+  // 内容还在才给链接；已删/已驳回的链接只会 404，不如直接给文字。
+  const target = r.target_status === 'approved' ? `<a href="${esc(href)}">${esc(title)}</a>` : esc(title);
+  const excerpt = r.body_md.length > 320 ? `${r.body_md.slice(0, 320)}…` : r.body_md;
+  const removable = r.target_status === 'pending' || r.target_status === 'approved';
+  const buttons = [
+    '<button class="btn" type="submit" name="action" value="report_handle">已处理</button>',
+    '<button class="btn" type="submit" name="action" value="report_dismiss">忽略</button>',
+    removable ? '<button class="btn delete" type="submit" name="action" value="delete_target">删除内容并结案</button>' : '',
+  ].join('');
+  return `<article class="qcard report">
+<h2 class="qhead">举报 · ${esc(reasonLabel(r.reason))} <span class="dim small">#${r.id}</span></h2>
+<p class="meta"><span class="num">${r.target_type === 'reply' ? '回复' : '帖'} #${r.target_id}</span> · ${target} · ${esc(status)} · <time datetime="${esc(r.created_at)}">${esc(fmt(r.created_at))}</time></p>
+${r.detail ? `<div class="qbody">${esc(r.detail)}</div>` : ''}
+${r.contact ? `<p class="meta">联系方式：${esc(r.contact)}</p>` : ''}
+${excerpt ? `<div class="qbody">${esc(excerpt)}</div>` : ''}
+<form method="post" action="/admin${buildQuery(filters)}" class="actbar">
+<input type="hidden" name="id" value="${r.id}">
+<p>${buttons}</p>
+</form>
+</article>`;
+}
 
 function itemHtml(item: QueueItem, filters: QueueFilters, boardNames: Map<string, string>): string {
   const flags = parseFlags(item.flags);
@@ -322,25 +377,32 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
 
   const url = new URL(request.url);
   const filters = readFilters(url.searchParams);
-  const [queue, stats, recent] = await Promise.all([
+  const [queue, stats, reports, recent] = await Promise.all([
     pendingQueue(env.BBS_DB, filters),
     queueStats(env.BBS_DB),
+    openReports(env.BBS_DB),
     recentActions(env.BBS_DB, 8),
   ]);
-  const notice = url.searchParams.get('done');
-  const done = notice && ['approve', 'reject', 'delete'].includes(notice) ? `<p class="notice">#${esc(url.searchParams.get('id')?.slice(0, 9) ?? '')} 已${esc(LABEL[notice as ModAction])}。</p>` : '';
+  const notice = url.searchParams.get('done') ?? '';
+  const doneLabel = Object.hasOwn(DONE_LABEL, notice) ? DONE_LABEL[notice] : '';
+  const done = doneLabel
+    ? `<p class="notice">#${esc(url.searchParams.get('id')?.slice(0, 9) ?? '')} 已${esc(doneLabel)}。</p>`
+    : '';
   const boardNames = new Map(stats.boards.map((bd) => [bd.id, bd.name]));
 
   const body = `<h1>待审队列</h1>
 ${done}
-<p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
+<p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
 ${filtersHtml(filters, stats)}
 <p class="dim small">排序：命中等级从重到轻，同级按提交时间从早到晚。本页不分页渲染 Markdown，看到的是原文。</p>
 ${queue.total === 0 ? '<p class="dim">队列空了。</p>' : queue.items.map((it) => itemHtml(it, filters, boardNames)).join('\n')}
 ${pagerHtml(filters, queue.page, queue.pages)}
 <p class="meta">本页每页 ${queueSize} 条，共 ${queue.total} 条。</p>
+<h2 id="reports">待处理举报（${stats.openReports}）</h2>
+<p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
+${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
 <h2>最近处理</h2>
-${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(LABEL[a.action as ModAction] ?? a.action)} ${esc(a.target_type === 'reply' ? '回复' : '帖')} #${a.target_id}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
+${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
 <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
 <p><a href="/">← 回主板</a></p>`;
 
@@ -356,16 +418,24 @@ export async function handleAction(env: Env, request: Request): Promise<Response
   const form = await readForm(request);
   const back = new URL(request.url).searchParams;
   const filters = readFilters(back);
-  const action = (form?.get('action') ?? '') as ModAction;
+  const action = form?.get('action') ?? '';
   const kind = form?.get('kind') ?? '';
   const id = form?.get('id') ?? '';
-  if (!MOD_ACTIONS.includes(action) || (kind !== 'post' && kind !== 'reply') || !ID.test(id)) {
-    return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
-  }
 
   const ip = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
   const ipH = await ipHash(env.AUTH_SALT as string, ip, new Date().toISOString().slice(0, 10));
-  await moderate(env.BBS_DB, kind, Number(id), action, new Date().toISOString(), ipH);
+  const nowIso = new Date().toISOString();
+
+  if (REPORT_ACTIONS.includes(action as ReportAction)) {
+    if (!ID.test(id)) return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
+    await resolveReport(env.BBS_DB, Number(id), action as ReportAction, nowIso, ipH);
+    return redirect(`/admin${buildQuery(filters, { done: action, id })}`);
+  }
+
+  if (!MOD_ACTIONS.includes(action as ModAction) || (kind !== 'post' && kind !== 'reply') || !ID.test(id)) {
+    return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
+  }
+  await moderate(env.BBS_DB, kind, Number(id), action as ModAction, nowIso, ipH);
   return redirect(`/admin${buildQuery(filters, { done: action, id })}`);
 }
 

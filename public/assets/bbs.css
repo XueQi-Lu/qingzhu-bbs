@@ -639,3 +639,68 @@ mark {
 .btn.approve {
   border-color: var(--paper);
 }
+
+/* ── 举报与作者删帖（M-B3.5）── */
+
+.foot p + p {
+  margin-top: 0.35rem;
+}
+
+.del {
+  margin: 0.5rem 0 0.9rem;
+  font-size: 0.78rem;
+}
+
+.del > summary {
+  cursor: pointer;
+  color: var(--dim);
+  list-style: none;
+}
+
+.del > summary::before {
+  content: '[×] ';
+  color: var(--faint);
+}
+
+.del[open] > summary {
+  color: var(--paper);
+}
+
+.del > summary::-webkit-details-marker {
+  display: none;
+}
+
+.delbar {
+  margin: 0.4rem 0 0.2rem;
+}
+
+.delbar .btn {
+  font-size: 0.74rem;
+}
+
+.reasons {
+  margin: 0;
+  padding: 0.45rem 0.75rem 0.6rem;
+  border: 1px solid var(--line);
+}
+
+.reasons legend {
+  padding: 0 0.3rem;
+  font-size: 0.78rem;
+  color: var(--dim);
+  letter-spacing: 0.06em;
+}
+
+.reasons .radio {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.82rem;
+  color: var(--paper);
+}
+
+.reasons input[type='radio'] {
+  width: auto;
+  padding: 0;
+  accent-color: var(--paper);
+}

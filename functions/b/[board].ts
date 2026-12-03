@@ -21,7 +21,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${board.name} · 神雷 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
-      body: boardHtml(board, data, buildWriteCtx(env, request)),
+      body: boardHtml(board, data, await buildWriteCtx(env, request)),
     }),
   );
 };

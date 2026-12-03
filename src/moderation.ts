@@ -6,7 +6,7 @@
  * kind / board / level / action 全部走绑定参数，SQL 文本里不拼外部值；
  * 只有 status 与时间列名来自下面的常量映射（同 queries.ts 里 loadThread 的 where 参数口径）。
  */
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 
 type Row = Record<string, unknown>;
 
@@ -97,6 +97,7 @@ export interface QueueStats {
   priority: number;
   approvedPosts: number;
   approvedReplies: number;
+  openReports: number;
   boards: { id: string; name: string }[];
 }
 
@@ -110,7 +111,8 @@ export async function queueStats(db: D1Database): Promise<QueueStats> {
         (SELECT COUNT(*) FROM posts WHERE status='pending' AND flag_level=1)
           + (SELECT COUNT(*) FROM replies WHERE status='pending' AND flag_level=1) AS priority,
         (SELECT COUNT(*) FROM posts WHERE status='approved') AS approved_posts,
-        (SELECT COUNT(*) FROM replies WHERE status='approved') AS approved_replies`),
+        (SELECT COUNT(*) FROM replies WHERE status='approved') AS approved_replies,
+        (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports`),
     db.prepare('SELECT id, name FROM boards ORDER BY ord, id'),
   ]);
   const r = row?.results[0] ?? {};
@@ -121,8 +123,161 @@ export async function queueStats(db: D1Database): Promise<QueueStats> {
     priority: n(r, 'priority'),
     approvedPosts: n(r, 'approved_posts'),
     approvedReplies: n(r, 'approved_replies'),
+    openReports: n(r, 'open_reports'),
     boards: (boards?.results ?? []).map((b) => ({ id: s(b, 'id'), name: s(b, 'name') })),
   };
+}
+
+export interface OpenReport {
+  id: number;
+  target_type: 'post' | 'reply';
+  target_id: number;
+  reason: string;
+  detail: string;
+  contact: string;
+  created_at: string;
+  title: string;
+  body_md: string;
+  board_id: string;
+  slug: string;
+  post_id: number;
+  target_status: string;
+}
+
+export const OPEN_REPORTS_LIMIT = 20;
+
+/**
+ * 待处理举报：最老的排前面（先来先看），只取 20 条。
+ * 目标可能已经被作者或别的动作删掉，所以一律 LEFT JOIN，字段空了就按「目标不存在」渲染。
+ */
+export async function openReports(db: D1Database, limit = OPEN_REPORTS_LIMIT): Promise<OpenReport[]> {
+  const rows = await db
+    .prepare(
+      `SELECT r.id, r.target_type, r.target_id, r.reason, r.detail, r.contact, r.created_at,
+              COALESCE(p.title, pp.title, '') AS title,
+              COALESCE(p.body_md, rr.body_md, '') AS body_md,
+              COALESCE(p.board_id, pp.board_id, '') AS board_id,
+              COALESCE(p.slug, pp.slug, '') AS slug,
+              COALESCE(p.id, rr.post_id, 0) AS post_id,
+              COALESCE(p.status, rr.status, '') AS target_status
+         FROM reports r
+         LEFT JOIN posts p   ON r.target_type = 'post' AND p.id = r.target_id
+         LEFT JOIN replies rr ON r.target_type = 'reply' AND rr.id = r.target_id
+         LEFT JOIN posts pp  ON pp.id = rr.post_id
+        WHERE r.status = 'open'
+        ORDER BY r.created_at ASC, r.id ASC
+        LIMIT ?1`,
+    )
+    .bind(limit)
+    .all<Row>();
+  return rows.results.map((r) => ({
+    id: n(r, 'id'),
+    target_type: s(r, 'target_type') === 'reply' ? 'reply' : 'post',
+    target_id: n(r, 'target_id'),
+    reason: s(r, 'reason'),
+    detail: s(r, 'detail'),
+    contact: s(r, 'contact'),
+    created_at: s(r, 'created_at'),
+    title: s(r, 'title'),
+    body_md: s(r, 'body_md'),
+    board_id: s(r, 'board_id'),
+    slug: s(r, 'slug'),
+    post_id: n(r, 'post_id'),
+    target_status: s(r, 'target_status'),
+  }));
+}
+
+export type ReportAction = 'report_handle' | 'report_dismiss' | 'delete_target';
+export const REPORT_ACTIONS: readonly ReportAction[] = ['report_handle', 'report_dismiss', 'delete_target'];
+
+function logStmt(
+  db: D1Database,
+  action: string,
+  targetType: string,
+  targetId: number,
+  reason: string,
+  nowIso: string,
+  ipH: string | null,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
+       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6)`,
+    )
+    .bind(action, targetType, targetId, reason, nowIso, ipH);
+}
+
+/**
+ * 举报的三种收口：
+ *   · report_handle / report_dismiss：只改举报状态，内容不动；
+ *   · delete_target：先软删目标（帖子或回复 + 楼上结算），再把举报标成 handled。
+ * 目标已经是 deleted/rejected 时只结案、不重复写删除日志；举报本身不是 open 时整体幂等。
+ */
+export async function resolveReport(
+  db: D1Database,
+  reportId: number,
+  action: ReportAction,
+  nowIso: string,
+  ipH: string | null,
+): Promise<{ targetType: 'post' | 'reply'; targetId: number } | null> {
+  const row = await db
+    .prepare(
+      `SELECT r.target_type, r.target_id, r.status, r.reason,
+              CASE WHEN r.target_type = 'post'
+                   THEN (SELECT status FROM posts   WHERE id = r.target_id)
+                   ELSE (SELECT status FROM replies WHERE id = r.target_id) END AS target_status
+         FROM reports r WHERE r.id = ?1`,
+    )
+    .bind(reportId)
+    .first<Row>();
+  if (!row) return null;
+
+  const targetType: 'post' | 'reply' = s(row, 'target_type') === 'reply' ? 'reply' : 'post';
+  const targetId = n(row, 'target_id');
+  const reason = s(row, 'reason');
+  if (s(row, 'status') !== 'open') return { targetType, targetId };
+
+  const targetStatus = s(row, 'target_status');
+  const removable = targetStatus === 'pending' || targetStatus === 'approved';
+  const stmts: D1PreparedStatement[] = [];
+
+  if (action === 'delete_target') {
+    if (removable) {
+      if (targetType === 'post') {
+        stmts.push(
+          db
+            .prepare(`UPDATE posts SET status = 'deleted', updated_at = ?1 WHERE id = ?2 AND status IN ('pending', 'approved')`)
+            .bind(nowIso, targetId),
+        );
+      } else {
+        stmts.push(
+          db
+            .prepare(`UPDATE replies SET status = 'deleted', updated_at = ?1 WHERE id = ?2 AND status IN ('pending', 'approved')`)
+            .bind(nowIso, targetId),
+        );
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE posts SET
+                  reply_count = (SELECT COUNT(*) FROM replies WHERE post_id = posts.id AND status = 'approved'),
+                  last_reply_at = (SELECT MAX(created_at) FROM replies WHERE post_id = posts.id AND status = 'approved')
+               WHERE id = (SELECT post_id FROM replies WHERE id = ?1)`,
+            )
+            .bind(targetId),
+        );
+      }
+      stmts.push(logStmt(db, 'delete', targetType, targetId, 'from_report', nowIso, ipH));
+    }
+    stmts.push(db.prepare(`UPDATE reports SET status = 'handled' WHERE id = ?1 AND status = 'open'`).bind(reportId));
+    stmts.push(logStmt(db, 'report_handle', 'report', reportId, reason, nowIso, ipH));
+  } else {
+    const next = action === 'report_handle' ? 'handled' : 'dismissed';
+    stmts.push(db.prepare(`UPDATE reports SET status = ?1 WHERE id = ?2 AND status = 'open'`).bind(next, reportId));
+    stmts.push(logStmt(db, action, 'report', reportId, reason, nowIso, ipH));
+  }
+
+  await db.batch(stmts);
+  return { targetType, targetId };
 }
 
 export type ModAction = 'approve' | 'reject' | 'delete';
@@ -202,7 +357,7 @@ export async function recentActions(
   const rows = await db
     .prepare(
       `SELECT action, target_type, target_id, created_at FROM mod_log
-        WHERE action IN ('approve','reject','delete') ORDER BY id DESC LIMIT ?1`,
+        WHERE action IN ('approve','reject','delete','report_handle','report_dismiss') ORDER BY id DESC LIMIT ?1`,
     )
     .bind(limit)
     .all<Row>();
