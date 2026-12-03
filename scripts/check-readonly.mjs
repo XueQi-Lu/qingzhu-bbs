@@ -45,7 +45,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
 {
   const tea = await get('/b/tea');
   console.log('\nGET /b/tea 公告 / 排序 / 图标');
-  check('公告栏在', tea.body.includes('公告 / 茶馆') && tea.body.includes('先审后放'));
+  check('公告栏在', tea.body.includes('本区公告') && tea.body.includes('先审后放'));
   check('有最热/最新切换', tea.body.includes('?sort=hot') && tea.body.includes('>最新</a>'));
   const hot = await get('/b/tea?sort=hot');
   const at = (needle) => hot.body.indexOf(needle);

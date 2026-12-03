@@ -882,13 +882,6 @@ mark {
   color: var(--void);
 }
 
-.nav-status {
-  margin-left: 0.75rem;
-  color: var(--faint);
-  font-size: 0.62rem;
-  letter-spacing: 0.16em;
-}
-
 .ticker {
   overflow: hidden;
   border-bottom: 1px solid var(--line);
@@ -1000,13 +993,6 @@ mark {
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-}
-
-.window-index {
-  margin-left: auto;
-  font-size: 0.62rem;
-  letter-spacing: 0.16em;
-  opacity: 0.7;
 }
 
 .window-body {
@@ -1122,9 +1108,7 @@ mark {
   .ticker-track { animation: none; }
 }
 
-@media (max-width: 40rem) {
-  .nav-status { display: none; }
-  .row { grid-template-columns: 1.8rem minmax(0, 1fr) auto; }
+@media (max-width: 40rem) {  .row { grid-template-columns: 1.8rem minmax(0, 1fr) auto; }
   .row-idx { font-size: 0.95rem; }
   .window-body { padding: 0.8rem; }
   .write > summary { font-size: 0.98rem; }

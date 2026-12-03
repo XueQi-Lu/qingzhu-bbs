@@ -164,11 +164,18 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## M-B3.10 副标题收口（2026-12-04，本地）
+
+- **去掉装饰性副标题**：`SECTOR 01 / ONLINE`（导航）、`BBS_01 / ONLINE`（hero）、`BOARD` / `THREAD` 类型标签、`SECTORS / 04`、窗口右上角的 `01/02/00` 索引全部移除。页头只保留计数、只读、图、置顶/精华这些有信息量的标签；hero 的审核口径并入说明行。
+- **说明类窗口标题**：`板块列表`、`最新动态`、`本区公告`、`帖子列表`、`正文与回复`；不再把板块名重复进窗口标题。
+- **断言**：仍 **658 条**（`check:local` 92 / `check:injection` 41 / `check:write` 132 / `check:lexicon` 61 / `check:admin` 131 / `check:reports` 125 / `check:media` 76）；`tsc` 干净；词库 42 文件 0 命中。`check:local` 的公告断言改为「本区公告」，条数不变。
+- **实拍**：首页、866 宽热榜页、技术区帖子三张；`▲` / `★` 徽标与「下一贴 #13」保留。截图：[home-866](docs/assets/m-b3-10-home-866.png)、[board-866](docs/assets/m-b3-10-board-866.png)、[tech-866](docs/assets/m-b3-10-tech-866.png)。
+
 ## M-B3.9 分区：排序 / 公告 / 置顶与精华（2026-12-04，本地）
 
 - **排序**：板块页 `/b/<board>?sort=hot|new`，默认 `new`；热榜 `pinned DESC, reply_count DESC, created_at DESC`，最新 `pinned DESC, created_at DESC`；分页保留 sort。两个 order 字符串都由代码按 `hot|new` 选，用户输入不进 SQL。
 - **上一贴/下一贴只在本区**：`loadThread` 的邻居子查询加 `board_id = (SELECT board_id FROM posts WHERE id = ?1)`；技术区 `/post/3` 的下一贴是 `#13`，不是茶馆的 `#5`。
-- **公告栏**：`boards.notice`（0006），每块板块一段纯文本，显示在板块页顶部的 `公告 / 名称` 窗口；审核台 4 个 textarea + 保存（`op=notice`），1000 字上限、`stripC0`、前台 `esc()` + `pre-wrap`，留空即撤下。
+- **公告栏**：`boards.notice`（0006），每块板块一段纯文本，显示在板块页顶部的「本区公告」窗口；审核台 4 个 textarea + 保存（`op=notice`），1000 字上限、`stripC0`、前台 `esc()` + `pre-wrap`，留空即撤下。
 - **置顶/精华**：`posts.featured`（0006）。审核台「已过审帖」列表（最近 12 条）可切换置顶/精华，只改 `status='approved'`；公开列表和帖子页显示 **▲**（置顶）/ **★**（精华）徽标；两种排序里置顶都排最前，精华只做标记。动作写 `mod_log`（pin/unpin/feature/unfeature）。
 - **断言**：`check:local` **92 / 0**、`check:injection` **41 / 0**、`check:write` **132 / 0**、`check:lexicon` **61 / 0**、`check:admin` **131 / 0**、`check:reports` **125 / 0**、`check:media` **76 / 0**，合计 **658 条**。`tsc` 干净；`lexicon:check` 42 个文件 0 命中。
 - **实测（866×900）**：热榜页公告、最热/最新切换、置顶 ▲ 在 #11、精华 ★ 在 #9；技术区 `/post/3` 的下一贴 `#13` 留在数据区内。截图：[m-b3-9-board-866.png](docs/assets/m-b3-9-board-866.png)、[m-b3-9-tech-866.png](docs/assets/m-b3-9-tech-866.png)。
@@ -329,6 +336,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.7 | 美术升级（本地 www 窗口语言）+ 文字工具折叠命令 + 16 个颜文字 | 完成（本地，未推）。总 633；check:local 83 / media 72；浏览器实测折叠与插入；两张截图（M-B3.8 已把工具折叠改成内容折叠） |
 | M-B3.8 | 修正：Markdown 内容折叠命令 + 去昵称/武侠别名 + 二进制铺满 + 下一贴不出窗口 | 完成（本地，未推）。总 633；check:write 132 / media 76；866 宽实测；三张截图 |
 | M-B3.9 | 分区：最热/最新、公告栏、置顶/精华与审核台管理、上一贴/下一贴只在本区 | 完成（本地，未推）。总 658；check:local 92 / admin 131；866 两张截图 |
+| M-B3.10 | 收掉装饰性副标题，窗口/页头标题改为说明类 | 完成（本地，未推）。总 658；check:local 92 / 首页+热榜+技术区 866 三张 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

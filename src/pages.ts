@@ -23,9 +23,9 @@ const BINARY = Array.from({ length: 40 }, (_, i) =>
   Array.from({ length: 260 }, (_, j) => ((i * 17 + j * 11) % 7 < 3 ? '1' : '0')).join(''),
 ).join('\n');
 
-function windowHtml(title: string, body: string, index = '01'): string {
+function windowHtml(title: string, body: string): string {
   return `<section class="window">
-  <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">${esc(title)}</span><span class="window-index">${esc(index)}</span></div>
+  <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">${esc(title)}</span></div>
   <div class="window-body">${body}</div>
 </section>`;
 }
@@ -34,10 +34,9 @@ function heroHtml(): string {
   return `<section class="bbs-hero">
   <div class="binary-field" aria-hidden="true">${BINARY}</div>
   <div class="hero-inner">
-    <p class="hero-tags"><span class="tag">BBS_01</span><span class="tag">ONLINE</span><span class="tag">主题/图片先审</span></p>
     <h1 class="hero-title"><span>神雷</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
-    <p class="hero-sub">黑白终端 · 无追踪 · 不存原始 IP · 干净纯文本回复自动放行</p>
+    <p class="hero-sub">黑白终端 · 主题与图片先审 · 干净纯文本回复自动放行 · 不存原始 IP</p>
     <p class="hero-actions"><a class="cta solid" href="/b/tea">进入茶馆</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>
 </section>`;
@@ -79,8 +78,8 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
     : '<li class="dim">（还没有过审的帖子）</li>';
 
   return `${heroHtml()}
-${windowHtml(`SECTORS / ${String(boards.length).padStart(2, '0')}`, `<ul class="list">${rows}</ul>`, '01')}
-${windowHtml('最新动态', `<ul class="list">${latest}</ul>`, '02')}`;
+${windowHtml('板块列表', `<ul class="list">${rows}</ul>`)}
+${windowHtml('最新动态', `<ul class="list">${latest}</ul>`)}`;
 }
 
 export interface WriteCtx {
@@ -252,18 +251,18 @@ export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx, sort:
   const pager = pagerHtml(board.id, data.page, data.pages, sort);
   const sortTabs = `<nav class="sorttabs"><a class="${sort === 'hot' ? 'on' : ''}" href="/b/${esc(board.id)}?sort=hot">最热</a><a class="${sort === 'new' ? 'on' : ''}" href="/b/${esc(board.id)}?sort=new">最新</a></nav>`;
   const notice = board.notice
-    ? windowHtml(`公告 / ${board.name}`, `<div class="notice-text">${esc(board.notice)}</div>`, '00')
+    ? windowHtml('本区公告', `<div class="notice-text">${esc(board.notice)}</div>`)
     : '';
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / ${esc(board.name)}</p>
-<p class="hero-tags"><span class="tag">BOARD</span>${board.locked ? '<span class="tag">只读</span>' : ''}<span class="tag">${data.total} 帖</span></p>
+<p class="hero-tags">${board.locked ? '<span class="tag">只读</span>' : ''}<span class="tag">${data.total} 帖</span></p>
 <h1>${esc(board.name)}</h1>
 <p class="dim">${esc(board.tagline)}</p>
 </header>
 ${notice}
 ${sortTabs}
 ${write.notice}
-${windowHtml(`BOARD / ${board.name}`, `${pager}<ul class="list">${rows}</ul>${pager}`, '01')}
+${windowHtml('帖子列表', `${pager}<ul class="list">${rows}</ul>${pager}`)}
 ${writeFormHtml(write, {
   intent: 'post',
   boardId: board.id,
@@ -313,23 +312,24 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
         `${thread.nextId ? ` <a href="/post/${thread.nextId}">下一贴 #${thread.nextId} →</a>` : ''}</nav>`
       : '';
 
+  const threadFlags = `${thread.image_id ? '<span class="tag">图</span>' : ''}${flagsHtml(thread.pinned, thread.featured)}`;
+
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
-<p class="hero-tags"><span class="tag">THREAD</span><span class="tag">#${thread.id}</span>${thread.image_id ? '<span class="tag">图</span>' : ''}${flagsHtml(thread.pinned, thread.featured)}</p>
+${threadFlags ? `<p class="hero-tags">${threadFlags}</p>` : ''}
 <h1>${esc(thread.title)}</h1>
 <p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
 </header>
 ${write.notice}
 ${postOwner ? deleteForm('post', thread.id, '删除这贴') : ''}
 ${windowHtml(
-  `THREAD / #${thread.id}`,
+  '正文与回复',
   `<article class="post">
   <div class="md">${main.html}</div>
   ${thread.image_id ? `<img class="post-img" src="/img/${thread.image_id}" alt="帖子图片" loading="lazy">` : ''}
 </article>
 <ol class="replies">${replies.length ? replies.join('\n') : '<li class="dim">（还没有回复）</li>'}</ol>
 ${nav}`,
-  '01',
 )}
 ${writeFormHtml(write, {
   intent: 'reply',
