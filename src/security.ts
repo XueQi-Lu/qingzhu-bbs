@@ -16,11 +16,6 @@ export async function ipHash(salt: string, ip: string, day: string): Promise<str
   return sha256Hex(`${salt}|ip|${day}|${ip}`);
 }
 
-/** 昵称是自己填的，换个写法就是新桶，所以只当弱额度用。 */
-export async function nickHash(salt: string, nick: string, day: string): Promise<string> {
-  return sha256Hex(`${salt}|nick|${day}|${nick}`);
-}
-
 export function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
 }

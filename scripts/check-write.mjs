@@ -9,7 +9,7 @@
 //   · 每个场景独占一个 203.0.113.x（TEST-NET 保留段），所以「到底有没有落库」最后一条 SQL 就能核完，
 //     不用来回查库——一次 wrangler d1 调用要好几秒。
 //   · 这里的哈希公式是照 src/security.ts 独立重算的，没有 import 过来：
-//     落库的 ip_hash / nick_hash / author_hash 是不是真按这套公式算，本身就是要被证明的东西。
+//     落库的 ip_hash / author_hash 是不是真按这套公式算，本身就是要被证明的东西。
 //   · IP 桶按 UTC 日滚动。跨 UTC 零点跑会出现「昨天 seeded、今天提交」的假失败。
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,6 @@ async function hmacHex(secret, input) {
 // 与 src/security.ts 完全同构的三把哈希 + 访客 cookie 签名。
 const DAY = new Date().toISOString().slice(0, 10);
 const ipHashOf = (ip) => sha256Hex(`${SALT}|ip|${DAY}|${ip}`);
-const nickHashOf = (nick) => sha256Hex(`${SALT}|nick|${DAY}|${nick}`);
 const authorHashOf = (vid) => sha256Hex(`${SALT}|vid|${vid}`);
 const signVisitor = async (vid) => `${vid}.${await hmacHex(SALT, vid)}`;
 const ago = (sec) => new Date(Date.now() - sec * 1000).toISOString();
@@ -52,28 +51,29 @@ const COOKIE_FRESH = 'bbs_vid=' + (await signVisitor(VID_FRESH));
 const COOKIE_FORGED = 'bbs_vid=0123456789abcdef0123456789abcdef.' + '0'.repeat(64);
 
 const TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
+const { aliasFor } = await import('../src/alias.ts');
 
 // ---------------------------------------------------------------- 场景编号
 // EXPECT 里是该 IP 最终应留下的 (posts + replies) 行数：拒绝类全是 0，额度类等于预置数。
 const S = {
   happyThread: 11, cleanTitle: 12, xssBody: 13,
   honeypot: 14, noToken: 15, emptyToken: 16, longToken: 17,
-  tooFast: 18, stale: 19, noTitle: 20, longTitle: 21, longNick: 22,
-  replyHappy: 23, replyLogSlug: 24, anonNoNickBucket: 25, forgedCookie: 26, cookieReuse: 37, cjkBig: 27,
+  tooFast: 18, stale: 19, noTitle: 20, longTitle: 21,
+  replyHappy: 23, replyLogSlug: 24, autoAlias: 25, forgedCookie: 26, cookieReuse: 37, cjkBig: 27,
   replyShape: 48, replyEmptyBody: 49, postShape: 50,
   autoReply: 60,
-  ipHour: 31, ipDay: 32, queue: 33, nickDay: 34, visitorDay: 35, minInterval: 36,
+  ipHour: 31, ipDay: 32, queue: 33, visitorDay: 35, minInterval: 36,
   unknownBoard: 41, lockedBoard: 42, replyPendingPost: 43, replyNoPost: 44, replyLockedBoard: 45, badBoard: 47,
 };
 const EXPECT = new Map([
   [S.happyThread, 1], [S.cleanTitle, 1], [S.xssBody, 1], [S.forgedCookie, 1], [S.cookieReuse, 1],
-  [S.replyHappy, 1], [S.replyLogSlug, 1], [S.anonNoNickBucket, 1], [S.cjkBig, 1], [S.replyShape, 1], [S.postShape, 1],
+  [S.replyHappy, 1], [S.replyLogSlug, 1], [S.autoAlias, 1], [S.cjkBig, 1], [S.replyShape, 1], [S.postShape, 1],
   [S.autoReply, 1],
   [S.replyEmptyBody, 0],
   [S.honeypot, 0], [S.noToken, 0], [S.emptyToken, 0], [S.longToken, 0], [S.tooFast, 0], [S.stale, 0],
-  [S.noTitle, 0], [S.longTitle, 0], [S.longNick, 0], [S.unknownBoard, 0], [S.lockedBoard, 0], [S.badBoard, 0],
+  [S.noTitle, 0], [S.longTitle, 0], [S.unknownBoard, 0], [S.lockedBoard, 0], [S.badBoard, 0],
   [S.replyPendingPost, 0], [S.replyNoPost, 0], [S.replyLockedBoard, 0],
-  [S.ipHour, 6], [S.ipDay, 12], [S.queue, 8], [S.nickDay, 6], [S.visitorDay, 10], [S.minInterval, 1],
+  [S.ipHour, 6], [S.ipDay, 12], [S.queue, 8], [S.visitorDay, 10], [S.minInterval, 1],
 ]);
 
 // ---------------------------------------------------------------- HTTP
@@ -183,8 +183,6 @@ const SEEDS = [
   { n: S.ipDay, count: 12, age: 7200, status: 'approved' },
   // 待审桶：8 条 pending，同样压到 2 小时以前，免得先撞小时/日桶。
   { n: S.queue, count: 8, age: 7200, status: 'pending' },
-  // 昵称桶：6 条署名同一个昵称。
-  { n: S.nickDay, count: 6, age: 7200, status: 'approved', nick: '灌水王' },
   // 访客桶：10 条同一个 author_hash（同一个签名 cookie）。
   { n: S.visitorDay, count: 10, age: 7200, status: 'approved', vid: VID_SEED },
   // 最小间隔：1 条 10 秒前。
@@ -197,11 +195,10 @@ const tuples = [];
 let seedId = 7000;
 for (const s of SEEDS) {
   const iph = await ipHashOf(ipOf(s.n));
-  const nick = s.nick ? q(await nickHashOf(s.nick)) : 'NULL';
   const ah = s.vid ? q(await authorHashOf(s.vid)) : 'NULL';
   for (let i = 0; i < s.count; i += 1) {
     tuples.push(
-      `(${seedId++}, ${q(`seed 占位 ${s.n}-${i}`)}, 'tea', ${q(`seed 正文 ${s.n}-${i}`)}, 'seed 作者', ${q(s.status)}, ${q(ago(s.age + i * 60))}, ${ah}, ${nick}, ${q(iph)}, NULL)`,
+      `(${seedId++}, ${q(`seed 占位 ${s.n}-${i}`)}, 'tea', ${q(`seed 正文 ${s.n}-${i}`)}, 'seed 作者', ${q(s.status)}, ${q(ago(s.age + i * 60))}, ${ah}, NULL, ${q(iph)}, NULL)`,
     );
   }
 }
@@ -281,8 +278,6 @@ console.log('\n内容校验 / 目标合法性');
   check('标题 121 字 → e=long（不是截断后收下）', longTitle.code === 'long', longTitle.code);
   const longBody = await submit({ body: '字'.repeat(20001) }, { ip: ipOf(S.longTitle) });
   check('正文 20001 字 → e=long', longBody.code === 'long', longBody.code);
-  const longNick = await submit({ nick: '名'.repeat(25) }, { ip: ipOf(S.longNick) });
-  check('昵称 25 字 → e=long', longNick.code === 'long', longNick.code);
   const unknown = await submit({ board: 'nope' }, { ip: ipOf(S.unknownBoard) });
   check('未知板块 404', unknown.status === 404, String(unknown.status));
   const badBoard = await submit({ board: '../etc' }, { ip: ipOf(S.badBoard) });
@@ -304,8 +299,8 @@ console.log('\n内容校验 / 目标合法性');
 
 // ---------------------------------------------------------------- 放行类
 console.log('\n正常提交（先审后放）');
-const NICK_MARK = '写入验收不占昵称桶';
 let happyAuthorHash = '';
+let happyVid = '';
 {
   const ok = await submit({}, { ip: ipOf(S.happyThread) });
   check('发帖 303', ok.status === 303, String(ok.status));
@@ -316,7 +311,8 @@ let happyAuthorHash = '';
   check('发了一个签名访客 cookie', /^bbs_vid=[0-9a-f]{32}\.[0-9a-f]{64}/.test(decodeURIComponent(cookie.split(';')[0])), cookie.slice(0, 50));
   check('cookie 是 HttpOnly + SameSite=Lax', /HttpOnly/.test(cookie) && /SameSite=Lax/.test(cookie), cookie);
   check('本地 http 下不加 Secure（否则浏览器不存）', !/Secure/.test(cookie), cookie);
-  happyAuthorHash = await authorHashOf(decodeURIComponent(cookie.split('=')[1]).split('.')[0]);
+  happyVid = decodeURIComponent(cookie.split('=')[1]).split('.')[0];
+  happyAuthorHash = await authorHashOf(happyVid);
 
   const clean = await submit({ title: '  标题​\n\t带  换行\r\n和   空白  ', body: '空白压扁验收正文。' }, { ip: ipOf(S.cleanTitle) });
   check('带换行的标题照样收下', clean.code === 'done', clean.code);
@@ -345,8 +341,8 @@ let happyAuthorHash = '';
   check('表单形状：发帖带齐 intent/board/title/body/_hp/_t', ['intent', 'board', 'title', 'body', '_hp', '_t'].every((f) => shapePost.names.includes(f)), shapePost.names.join(','));
   check('表单形状：照页面原样发帖能过', shapePost.code === 'done', `${shapePost.status} ${shapePost.code || shapePost.loc}`);
 
-  const anon = await submit({ nick: '', title: '写入验收匿名不占昵称桶', body: '匿名帖不该共用「匿名」这个昵称桶。' }, { ip: ipOf(S.anonNoNickBucket) });
-  check('匿名提交成功', anon.code === 'done', anon.code);
+  const alias = await submit({ title: '写入验收自动别名', body: '系统按访客 cookie 分配武侠别名。' }, { ip: ipOf(S.autoAlias) });
+  check('自动别名提交成功', alias.code === 'done', alias.code);
 
   const forged = await submit({ title: '写入验收伪造 cookie', body: '签名不对的 cookie 只能当新访客。' }, { ip: ipOf(S.forgedCookie), cookie: COOKIE_FORGED });
   check('伪造签名 cookie 被当新访客', forged.code === 'done' && forged.cookies.length === 1, `${forged.code} ${forged.cookies.length}`);
@@ -370,9 +366,6 @@ console.log('\n额度桶');
   check('一天 12 条封顶 → e=rate', day.code === 'rate', day.code);
   const queue = await submit({}, { ip: ipOf(S.queue) });
   check('待审堆到 8 条 → e=queue', queue.code === 'queue', queue.code);
-  const nick = await submit({ nick: '灌水王', title: NICK_MARK, body: '同昵称第 7 条。' }, { ip: ipOf(S.nickDay) });
-  check('同昵称一天 6 条 → e=daily', nick.code === 'daily', nick.code);
-  // 换 IP 也算同一个访客：额度绑签名 cookie，不只是绑 IP。
   const visitor = await submit({ title: '写入验收访客桶', body: '换个 IP 也还是你。' }, { ip: ipOf(S.visitorDay), cookie: COOKIE_SEED });
   check('同一签名 cookie 一天 10 条 → e=rate', visitor.code === 'rate', visitor.code);
   const quick = await submit({}, { ip: ipOf(S.minInterval) });
@@ -420,9 +413,9 @@ check('标题里换行/连续空白/零宽字符全压平', row.clean_title === 
 check('正文原样入库（写入层不预转义）', String(row.xss_body).includes('<script>alert(1)</script>'), JSON.stringify(row.xss_body).slice(0, 60));
 check('正文连续空行压到三个以内', !/\n{4}/.test(String(row.xss_body)), JSON.stringify(String(row.xss_body).slice(-24)));
 check('新帖一律 pending', row.happy_status === 'pending', String(row.happy_status));
-check('昵称留空即匿名', row.happy_author === '匿名', String(row.happy_author));
+check('全匿名自动分配武侠别名', row.happy_author === aliasFor(happyVid), `${row.happy_author} vs ${aliasFor(happyVid)}`);
 check('论坛帖 slug 存 NULL', row.happy_slug === null, String(row.happy_slug));
-check('匿名帖 nick_hash 为 NULL（不与他人共用昵称桶）', row.happy_nick_hash === null, String(row.happy_nick_hash));
+check('全匿名不再写 nick_hash', row.happy_nick_hash === null, String(row.happy_nick_hash));
 check('落库 author_hash = 新发 cookie 的哈希', row.happy_author_hash === happyAuthorHash, String(row.happy_author_hash));
 check('合法 cookie 复用同一 author_hash', row.reuse_author_hash === (await authorHashOf(VID_FRESH)), String(row.reuse_author_hash));
 check('伪造 cookie 没被认成 VID_SEED', row.forged_author_hash !== (await authorHashOf(VID_SEED)), String(row.forged_author_hash));
@@ -453,7 +446,7 @@ console.log('\n回帖自动放行');
 // ---------------------------------------------------------------- 前台看不见 pending
 console.log('\npending 内容不得出现在任何前台出口');
 {
-  const titles = ['写入验收默认标题', '写入验收 XSS 探针', NICK_MARK, '写入验收不占昵称桶', '标题 带 换行 和 空白'];
+  const titles = ['写入验收默认标题', '写入验收 XSS 探针', '写入验收自动别名', '标题 带 换行 和 空白'];
   for (const [label, path] of [['板块页', '/b/tea'], ['主板', '/'], ['RSS', '/rss.xml'], ['sitemap', '/sitemap.xml']]) {
     const r = await get(path);
     const leaked = titles.filter((t) => r.body.includes(t));

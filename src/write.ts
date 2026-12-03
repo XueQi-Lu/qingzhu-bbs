@@ -20,7 +20,6 @@ import {
   clientIp,
   ipHash,
   newVisitorId,
-  nickHash,
   readCookie,
   requireSalt,
   signVisitor,
@@ -28,10 +27,10 @@ import {
   VISITOR_COOKIE,
   verifyVisitor,
 } from './security';
+import { aliasFor } from './alias';
 
 export const LIMITS = {
   titleMax: 120,
-  nickMax: 24,
   bodyMax: 20000,
   /**
    * 表单体量上限要按最坏情况算：urlencoded 会把每个中文字符展成 %XX%XX%XX 九个 ASCII 字节，
@@ -48,7 +47,6 @@ export const LIMITS = {
   ipDay: 12,
   /** 先审后放的压力在队列里，所以单独给一条 pending 上限。 */
   ipPendingDay: 8,
-  nickDay: 6,
   visitorDay: 10,
 } as const;
 
@@ -141,7 +139,6 @@ interface Counters {
   ip_hour: number;
   ip_day: number;
   ip_pending: number;
-  nick_day: number;
   visitor_day: number;
   ip_last: string;
   visitor_last: string;
@@ -161,14 +158,12 @@ const COUNTER_SQL = `SELECT
   + (SELECT COUNT(*) FROM replies WHERE ip_hash = ?3)                             AS ip_day,
   (SELECT COUNT(*) FROM posts   WHERE ip_hash = ?3 AND status = 'pending')
   + (SELECT COUNT(*) FROM replies WHERE ip_hash = ?3 AND status = 'pending')      AS ip_pending,
-  (SELECT COUNT(*) FROM posts   WHERE nick_hash = ?5)
-  + (SELECT COUNT(*) FROM replies WHERE nick_hash = ?5)                           AS nick_day,
-  (SELECT COUNT(*) FROM posts   WHERE author_hash = ?6 AND created_at >= ?7)
-  + (SELECT COUNT(*) FROM replies WHERE author_hash = ?6 AND created_at >= ?7)    AS visitor_day,
+  (SELECT COUNT(*) FROM posts   WHERE author_hash = ?5 AND created_at >= ?6)
+  + (SELECT COUNT(*) FROM replies WHERE author_hash = ?5 AND created_at >= ?6)    AS visitor_day,
   COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE ip_hash = ?3
                                          UNION ALL SELECT created_at FROM replies WHERE ip_hash = ?3)), '') AS ip_last,
-  COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE author_hash = ?6
-                                         UNION ALL SELECT created_at FROM replies WHERE author_hash = ?6)), '') AS visitor_last`;
+  COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE author_hash = ?5
+                                         UNION ALL SELECT created_at FROM replies WHERE author_hash = ?5)), '') AS visitor_last`;
 
 /**
  * POST /submit 的全部逻辑。返回 Response，路由只负责转交。
@@ -237,20 +232,13 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   const title = intent === 'post' ? cleanOneLine(form.get('title') ?? '') : '';
   const bodyRaw = form.get('body') ?? '';
   const body = cleanBody(bodyRaw);
-  const nick = cleanOneLine(form.get('nick') ?? '');
   if (!body || (intent === 'post' && !title)) return redirect(`${back}?e=empty`);
   if (len(title) > LIMITS.titleMax) return redirect(`${back}?e=long`);
   if (len(body) > LIMITS.bodyMax) return redirect(`${back}?e=long`);
-  if (nick && len(nick) > LIMITS.nickMax) return redirect(`${back}?e=long`);
 
   const salt = requireSalt(env);
   const day = new Date().toISOString().slice(0, 10);
-  const shownNick = nick || '匿名';
-  // 昵称桶只在作者主动署名时生效：匿名帖共用「匿名」这个桶，一起限流会把正常人挡在门外。
-  const [ipH, nickH] = await Promise.all([
-    ipHash(salt, ip, day),
-    nick ? nickHash(salt, shownNick, day) : Promise.resolve<string | null>(null),
-  ]);
+  const ipH = await ipHash(salt, ip, day);
 
   // 访客 cookie：签名过才算同一个人；没有或伪造过就发个新的，这次按新访客计。
   const signed = readCookie(request.headers.get('Cookie'), VISITOR_COOKIE);
@@ -258,6 +246,8 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   const newVid = validVid ? null : newVisitorId();
   const vid = validVid ?? newVid!;
   const aHash = await authorHash(salt, vid);
+  // 全匿名：显示名由访客 cookie 决定，同一浏览器稳定；换 cookie 就是另一个人。
+  const shownNick = aliasFor(vid);
 
   const nowIso = new Date().toISOString();
   const row = await env.BBS_DB.prepare(COUNTER_SQL)
@@ -266,7 +256,6 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
       intent === 'reply' ? Number(targetId) : 0,
       ipH,
       new Date(Date.now() - 3600_000).toISOString(),
-      nickH,
       aHash,
       `${day}T00:00:00.000Z`,
     )
@@ -291,7 +280,6 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     return redirect(`${back}?e=rate`);
   }
   if (c.ip_pending >= LIMITS.ipPendingDay) return redirect(`${back}?e=queue`);
-  if (nick && c.nick_day >= LIMITS.nickDay) return redirect(`${back}?e=daily`);
 
   // 词库在这里扫最后一次就完事：命中随这条 INSERT 一起落库，所以每次提交仍然只有两条 D1 查询
   // （一条读额度、一条写）。放在额度判断之后，被挡掉的提交不白花这点 CPU。
@@ -337,7 +325,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   try {
     if (intent === 'post') {
       const insert = env.BBS_DB.prepare(postSql).bind(
-        boardId, title, body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel,
+        boardId, title, body, shownNick, aHash, ipH, null, nowIso, flags, flagLevel,
       );
       if (stored) {
         await env.BBS_DB.batch([
@@ -351,7 +339,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
       const stmts = [
         env.BBS_DB
           .prepare(replySql)
-          .bind(Number(targetId), body, shownNick, aHash, ipH, nickH, status, nowIso, approvedAt, flags, flagLevel),
+          .bind(Number(targetId), body, shownNick, aHash, ipH, null, status, nowIso, approvedAt, flags, flagLevel),
       ];
       if (stored) {
         stmts.push(env.BBS_DB.prepare(attachSql).bind('reply', stored.key, stored.mime, stored.bytes, nowIso));

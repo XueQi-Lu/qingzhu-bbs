@@ -165,8 +165,8 @@ d1(`DELETE FROM mod_log
         OR target_id IN (SELECT id FROM posts WHERE title LIKE '媒体验收%')
         OR target_id IN (SELECT id FROM replies WHERE body_md LIKE '媒体验收%')
         OR target_id BETWEEN 8300 AND 8399`);
-d1(`DELETE FROM posts WHERE id BETWEEN 8300 AND 8399 OR title LIKE '媒体验收%'`);
-d1(`DELETE FROM replies WHERE body_md LIKE '媒体验收%'`);
+d1(`DELETE FROM posts WHERE id BETWEEN 8300 AND 8399 OR title LIKE '媒体验收%' OR ip_hash IN (${probeHashes.join(',')})`);
+d1(`DELETE FROM replies WHERE body_md LIKE '媒体验收%' OR ip_hash IN (${probeHashes.join(',')})`);
 d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
     VALUES (${FLOOR}, 'tea', '媒体验收地板楼', '媒体验收地板正文。', '媒体地板', 'seed', 'approved',
             '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 0, NULL)`);
@@ -202,7 +202,8 @@ console.log('\n发帖表单：图片 + 工具栏 + 颜文字');
   check('写明 2MB 上限', tea.body.includes('单张 ≤ 2 MB'));
   check('有 Markdown 工具栏', tea.body.includes('data-wrap="**"') && tea.body.includes('data-prefix=') && tea.body.includes('data-insert='));
   check('有颜文字按钮', tea.body.includes('data-insert="(´･ω･`)'));
-  check('文字工具带折叠命令', tea.body.includes('<details class="toolfold"') && tea.body.includes('<summary>'));
+  check('文字工具无折叠描述', !tea.body.includes('toolfold') && !tea.body.includes('收起 / 展开'));
+  check('Markdown 有内容折叠命令', tea.body.includes(':::fold') && tea.body.includes('>折叠</button>'));
   check('颜文字至少 16 个', (tea.body.match(/class="tool" data-insert="/g) ?? []).length >= 16, String((tea.body.match(/class="tool" data-insert="/g) ?? []).length));
   check('加载本站 compose.js', tea.body.includes('src="/assets/compose.js"'));
   check('CSP 放行 self 脚本', (tea.headers.get('content-security-policy') ?? '').includes("script-src 'self'"));
@@ -290,6 +291,13 @@ console.log('\n回帖自动放行与图片审核');
   check('纯文本主题仍待审', topic.done === '1', topic.done);
   check('主题帖状态 pending', d1(`SELECT status FROM posts WHERE title = '媒体验收纯文本主题'`)[0]?.status === 'pending');
   check('主题帖不在板块页', !(await get('/b/tea')).body.includes('媒体验收纯文本主题'));
+
+  const foldBody = '媒体验收折叠回复\n\n:::fold 点开看\n**折叠粗体**\n:::';
+  const fold = await upload({ intent: 'reply', post: String(FLOOR), body: foldBody }, null, { ip: ipOf(72) });
+  check('内容折叠回复自动发布', fold.done === 'live', fold.done);
+  const fp = await get(`/post/${FLOOR}`);
+  check('内容折叠渲染成 details', fp.body.includes('<details class="md-fold">') && fp.body.includes('<summary>点开看</summary>'));
+  check('折叠内容默认收起', fp.body.includes('折叠粗体') && !/<details class="md-fold" open/.test(fp.body));
 }
 
 // ---------------------------------------------------------------- 大小 / 类型 / 体量

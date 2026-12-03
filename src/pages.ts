@@ -19,8 +19,8 @@ export function fmt(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : CN.format(date);
 }
 
-const BINARY = Array.from({ length: 18 }, (_, i) =>
-  Array.from({ length: 72 }, (_, j) => ((i * 17 + j * 11) % 7 < 3 ? '1' : '0')).join(''),
+const BINARY = Array.from({ length: 40 }, (_, i) =>
+  Array.from({ length: 260 }, (_, j) => ((i * 17 + j * 11) % 7 < 3 ? '1' : '0')).join(''),
 ).join('\n');
 
 function windowHtml(title: string, body: string, index = '01'): string {
@@ -100,10 +100,9 @@ const NOTICES: Record<string, string> = {
   stale: '这个表单开太久了，刷新页面重新填。',
   turnstile: '人机验证没通过，刷新页面再试一次。',
   empty: '标题和正文都得写。',
-  long: '超长度了：标题 120 字、昵称 24 字、正文 20000 字以内。',
+  long: '超长度了：标题 120 字、正文 20000 字以内。',
   rate: '同一来源发言太频繁，稍后再来。',
   queue: '你在待审队列里的内容已经够多，等放行后再发。',
-  daily: '这个昵称今天发得有点多，明天再来。',
   locked: '这个板块只读，不接受新内容。',
 };
 
@@ -136,6 +135,7 @@ const MD_TOOLS: ReadonlyArray<readonly [string, string, 'wrap' | 'prefix' | 'ins
   ['> ', '引用', 'prefix'],
   ['- ', '列表', 'prefix'],
   ['[文字](https://)', '链接', 'insert'],
+  ['\n:::fold 点开看\n把要折叠的内容写在这里\n:::\n', '折叠', 'insert'],
 ];
 
 const KAOMOJI = [
@@ -162,11 +162,8 @@ function toolbarHtml(): string {
     ([value, label, mode]) => `<button type="button" class="tool" data-${mode}="${esc(value)}">${esc(label)}</button>`,
   ).join('');
   const kao = KAOMOJI.map((k) => `<button type="button" class="tool" data-insert="${esc(k)}">${esc(k)}</button>`).join('');
-  return `<details class="toolfold" open>
-<summary><span>文字工具</span><span class="hint dim small">收起 / 展开</span></summary>
-<div class="mdtool" role="group" aria-label="Markdown 命令">${md}</div>
-<div class="kaotool" role="group" aria-label="颜文字">${kao}</div>
-</details>`;
+  return `<div class="mdtool" role="group" aria-label="Markdown 命令">${md}</div>
+<div class="kaotool" role="group" aria-label="颜文字">${kao}</div>`;
 }
 
 /** 发帖 / 回帖表单。蜜罐字段填了就当成功（服务端丢弃），所以这里给它一个像样的名字。 */
@@ -209,14 +206,13 @@ function writeFormHtml(
 ${hidden}
 <span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
 ${form.intent === 'post' ? '<label>标题<input type="text" name="title" maxlength="120" placeholder="一句话说清楚" required></label>' : ''}
-<label>昵称<input type="text" name="nick" maxlength="24" placeholder="留空即匿名"></label>
 ${toolbarHtml()}
 <label>正文<textarea name="body" rows="8" maxlength="20000" placeholder="支持 Markdown；链接最多两个；颜文字可直接输入或用上面的按钮" required></textarea></label>
 ${imageField}
 ${widget}
 <noscript><p class="dim">人机验证要跑 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。</p></noscript>
 <button type="submit">${esc(form.submit)}</button>
-<p class="dim small">${esc(policy)} 不会公开 IP 与设备信息。</p>
+<p class="dim small">全匿名：系统按浏览器 cookie 分配一个武侠风别名，同一浏览器稳定；没有昵称输入。${esc(policy)} 不会公开 IP 与设备信息。</p>
 </form>
 <script src="/assets/compose.js" defer></script>
 </details>`;

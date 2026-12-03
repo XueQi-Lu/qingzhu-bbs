@@ -1,7 +1,34 @@
-import { Marked, type Tokens } from 'marked';
+import { Marked, type Tokens, type TokenizerAndRendererExtension } from 'marked';
 import { esc, stripC0 } from './render';
 
 const ABSOLUTE = /^https?:\/\//i;
+
+interface FoldToken extends Tokens.Generic {
+  type: 'fold';
+  raw: string;
+  title: string;
+  tokens: Tokens.Generic[];
+}
+
+/**
+ * 帖子内容折叠：:::fold 标题 ... ::: → 原生 <details>。
+ * 里面照常走同一套 renderer（链接额度/转义/图片规则都共享），不加任何 JS。
+ */
+const foldExtension: TokenizerAndRendererExtension = {
+  name: 'fold',
+  level: 'block',
+  tokenizer(src) {
+    const match = /^:::fold(?:[ \t]+([^\n]*))?\n([\s\S]*?)\n:::[ \t]*(?:\n+|$)/.exec(src);
+    if (!match) return undefined;
+    const token: FoldToken = { type: 'fold', raw: match[0], title: (match[1] ?? '').trim(), tokens: [] };
+    this.lexer.blockTokens(match[2] ?? '', token.tokens);
+    return token;
+  },
+  renderer(token) {
+    const t = token as FoldToken;
+    return `<details class="md-fold"><summary>${esc(t.title || '展开')}</summary><div class="md-fold-body">${this.parser.parse(t.tokens)}</div></details>`;
+  },
+};
 
 export interface RenderResult {
   html: string;
@@ -21,6 +48,7 @@ export interface RenderResult {
 export function renderMarkdown(src: string, maxLinks = 2): RenderResult {
   let links = 0;
   const inst = new Marked({ gfm: true, breaks: false });
+  inst.use({ extensions: [foldExtension] });
   inst.use({
     renderer: {
       html: (token: Tokens.HTML | Tokens.Tag) => esc(token.text),

@@ -6,12 +6,12 @@
 ## 规则怎么定的
 
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。
-- **署名默认可空**。留空就显示「匿名」（A岛那个路子）：昵称从来不是身份，只是签名档；能证明「这条是我发的」的只有发帖时服务端下发的那枚签名 cookie，用途限于删自己的贴。既然署名不承担防刷，就没必要强制它。
+- **全匿名，系统分配别名**。没有昵称输入：显示名由发帖时服务端下发的那枚签名 cookie（`bbs_vid`）决定，系统从中分配一个武侠风别名（如「横笛行者」「空山刀客」），同一浏览器稳定、换 cookie 就换人。别名只是签名档，不是身份；能证明「这条是我发的」的仍只有那枚 cookie，用途限于删自己的贴。
 - **先审后放，回帖例外**：主题帖与所有图片一律 `pending`；纯文本/颜文字回复只要无图、无链接、零命中就直接 `approved`，其余回复仍待审。前台查询只取 `approved`。
 - **图片**：每条帖子/回复 1 张，JPEG/PNG/WebP/GIF，单张 ≤2 MB；服务端 magic 嗅探、JPEG/PNG 剥 EXIF/GPS、R2 存字节、D1 存附件；未过审的图公开侧一律 404。
-- **发帖工具栏**：7 个 Markdown 命令 + 16 个颜文字，整组带「文字工具」折叠命令；由本站静态 `compose.js` 在光标处插入；这是页面唯一的自有 JS，读帖仍然不需要 JS。
+- **发帖工具栏**：8 个 Markdown 命令（含内容折叠 `:::fold`）+ 16 个颜文字，常显在正文上方；由本站静态 `compose.js` 在光标处插入；这是页面唯一的自有 JS，读帖仍然不需要 JS。内容折叠渲染成原生 `<details>`，不额外交互脚本。
 - **审核走三桶字库**：`deny`（色情/暴恐/涉枪涉爆）、`priority`（政治/反动/民生/贪腐/疫情/广告/其他）、`allow`（我们自己的减除表）。**命中只排队、不等于判完**，政治类一律不因词表判负；词库细节见下面的「审核词库从哪来」。
-- **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 昵称 / 签名 cookie 三维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
+- **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 签名 cookie 两维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
 - **举报入口**：帖子与回复旁各有一个「举报」，只报已过审的内容；同来源同目标当天只收一次，每来源每日 10 条上限。举报不进前台，只进 `/admin` 的待处理列表。
 - **作者删自己的帖**：凭发帖时服务端下发的那枚签名 cookie（`bbs_vid`），能收回自己的 pending/approved 帖子或回复；删回复会把楼上的计数重算。换设备或清 cookie 就删不了——没有做每帖删除密码。
 - **页脚免责**：公开页脚写明「个人站点、访客内容不代表站长、发现违规点举报」；审核台不显示这句。
@@ -80,8 +80,9 @@ migrations/       D1 的 SQL，按序号应用
   0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
-  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏与颜文字
-  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 扫词 → 图片 → 落库/自动放行
+  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
+  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 两维度窗口 → 扫词 → 图片 → 落库/自动放行
+  alias.ts        武侠别名：由签名访客 id 确定性派生，同一浏览器稳定
   media.ts        图片：magic 嗅探、2 MB 限制、JPEG/PNG 元数据剥离、R2 put
   reports.ts      举报：目标读取、理由枚举、去重与每日上限、落库
   deletion.ts     删帖：验签名 cookie、软删、回复结算、mod_log
@@ -91,9 +92,9 @@ src/
   moderation.ts   审核台数据层：待审队列（含附件）、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
   admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染（含待审图）、命中高亮、三动作 + 举报三动作
   queries.ts      数据层：每个前台页一次 batch()，一律只取 approved；帖子/回复 LEFT JOIN 附件
-  markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条
+  markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条、`:::fold` → 原生 details
   feeds.ts        RSS 2.0 与 sitemap
-  security.ts     sha256、按天滚动的 IP / 昵称哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
+  security.ts     sha256、按天滚动的 IP 哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
   env.ts          Env / Ctx / 行类型（BBS_DB / BBS_MEDIA）
 scripts/
   import-logs.mjs           读作品集 content/posts/*.md 生成 0004_import_logs.sql
@@ -103,12 +104,12 @@ scripts/
   fixtures-write.sql        只读板块 + 一条归档帖，用来证明回帖锁看的是板块而不是表单字段
   check-readonly.mjs        只读页的路线断言
   check-injection.mjs       三条输出路径（HTML / XML / 响应头）的注入断言
-  check-write.mjs           写入与限流断言（含回帖自动放行、链接/图片仍待审）
+  check-write.mjs           写入与限流断言（含回帖自动放行、链接/图片仍待审、全匿名别名）
   check-write-negative.mjs  两台负例实例：always-fail 密钥判负 / 密钥没配时入口关闭
   check-lexicon.mjs         匹配器断言（直接 import src/lexicon.ts）+ 扫描 CPU 实测
   check-admin.mjs           审核台断言：未登录不泄漏、口令、会话、限流、队列排序高亮、三动作、退出
   check-reports.mjs         举报 / 作者删帖 / 页脚免责：125 条断言（页面真表单、去重上限、归属、结算）
-  check-media.mjs           图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行：70 条断言
+  check-media.mjs           图片 / EXIF 剥离 / 图路由 / 工具栏 / 内容折叠 / 回帖自动放行：76 条断言
 public/
   assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台队列卡片 + 举报/删帖 + 工具栏/图片
   assets/compose.js 发帖工具栏：本站唯一自有 JS，静态、不联网、只做 setRangeText
@@ -158,6 +159,17 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.8 修正：内容折叠、匿名别名与窗口边界（2026-12-04，本地）
+
+- **上一轮把「折叠」理解错了**：用户要的是 Markdown 命令里的**帖子内容折叠**，不是把文字工具收起来。这轮移除 `toolfold`/「收起 / 展开」那一行，文字工具常显；Markdown 命令加第 8 个「折叠」，插入 `:::fold 标题 ... :::`，由 [src/markdown.ts](src/markdown.ts) 的 marked 扩展渲染成**原生 `<details class="md-fold">`**，内部内容照常走同一套转义/链接额度（仍是全站最多 2 条），不新增 JS。
+- **取消昵称**：表单里的昵称框删除；显示名由签名访客 cookie 派生一个武侠风别名（24×24 组合，[src/alias.ts](src/alias.ts)），同一浏览器稳定、换 cookie 换人。`nick_hash` 不再写入，昵称桶限流移除；作者删除仍靠 `author_hash`。旧数据不回填。
+- **二进制铺满**：BINARY 从 18×72 扩到 40×260，字段 `inset:0` 并加向下的 mask 渐隐；866 宽 hero 里 0/1 底纹铺满整块，不再是一块硬边矩形。
+- **下一贴不出窗口**：`.neighbour` 改为 `flex-wrap` + 链接 `max-width:100%`；866 宽实测「下一贴 #8301 →」右边界在窗口内 19.6px（`nextInside=true`）。
+- **断言**：`check:local` **83 / 0**、`check:injection` **41 / 0**、`check:write` **132 / 0**、`check:lexicon` **61 / 0**、`check:admin` **115 / 0**、`check:reports` **125 / 0**、`check:media` **76 / 0**，合计 **633 条**。`tsc` 干净；`lexicon:check` 41 个文件 0 命中。`check:write` 从 136 降到 132 是移除了昵称桶/长昵称四条断言；`check:media` 从 72 升到 76 是加了内容折叠与工具栏语义。
+- **浏览器实测（866×900）**：昵称框不存在；Markdown 行有「折叠」；`toolHint=false`；16 个颜文字；`nextInside=true`；8300 楼的三条回复显示别名「横笛行者 / 夜行樵夫 / 空山刀客」，`[+] 点开看` 默认收起。截图：[m-b3-8-home-866.png](docs/assets/m-b3-8-home-866.png)、[m-b3-8-form-866.png](docs/assets/m-b3-8-form-866.png)、[m-b3-8-fold-866.png](docs/assets/m-b3-8-fold-866.png)。
+- **跑出来的真问题**：① 跨套件顺序：`check:reports` 会删 8210–8299 的回复，如果在 `check:media` 之后跑，会把图床/折叠测试的回复清掉；README 的顺序把 media 放最后，check:media 的清场也补了按 probe IP 删（手动验证折叠时留下的一条回复曾把 8300 计数顶到 4 条失败）。② dev 后台任务 1 小时超时、无头 Edge 截完图后 network service 崩溃（127）：都是本机工具链，不是站点；截图取最后一次成功渲染。
+- **这轮没动的**：跑马灯和 hero 右侧留白仍按上一轮的方向待定；别名可能重复（只影响显示）；内容折叠的标题是纯文本、不支持嵌套。
 
 ## M-B3.7 美术与工具栏收口（2026-12-04，本地）
 
@@ -298,7 +310,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3 | 审核台 `/admin`：待审队列按 flags 排序 + 命中高亮、通过/驳回/删除写进 mod_log、提交时扫词落 flags | 完成（本地，未推）。词库 deny 1119 / priority 2517 / allow 3，匹配器 61 条 + 审核台 115 条断言；写路径仍 2 次 D1，最坏扫描 0.61 ms。举报/删帖/免责在 M-B3.5 补上；自动过审仍未做 |
 | M-B3.5 | 举报入口 + 作者删帖 + 页脚免责：只报已过审内容、同目标/每日上限、审核台三动作、签名 cookie 删自己的帖 | 完成（本地，未推）。125 条断言；反向验证 4 条预期失败；举报/删帖各 2 次 D1，审核台 4 次 |
 | M-B3.6 | 图片（R2 + 先审 + 2MB + EXIF/PNG 剥离）+ 发帖工具栏/颜文字 + 干净纯文本回帖自动放行 | 完成（本地，未推）。70 条 media 断言，总 628；反向验证 11 + 4 条预期失败；2MB 剥离本机 0.9–1.8 ms，线上 10 ms 待复核 |
-| M-B3.7 | 美术升级（本地 www 窗口语言）+ 文字工具折叠命令 + 16 个颜文字 | 完成（本地，未推）。总 633；check:local 83 / media 72；浏览器实测折叠与插入；两张截图 |
+| M-B3.7 | 美术升级（本地 www 窗口语言）+ 文字工具折叠命令 + 16 个颜文字 | 完成（本地，未推）。总 633；check:local 83 / media 72；浏览器实测折叠与插入；两张截图（M-B3.8 已把工具折叠改成内容折叠） |
+| M-B3.8 | 修正：Markdown 内容折叠命令 + 去昵称/武侠别名 + 二进制铺满 + 下一贴不出窗口 | 完成（本地，未推）。总 633；check:write 132 / media 76；866 宽实测；三张截图 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
@@ -318,7 +331,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **作者删帖的边界（M-B3.5 落地版）**：只认 POST、urlencoded、8 KB；身份是 HMAC 签名的 `bbs_vid`，服务端只存 `author_hash`；pending/approved 可删、deleted 幂等、rejected 403；删回复结算楼上；没有/伪造 cookie 一律 403；`mod_log` 记 actor=author、reason=self；CSRF 靠 `SameSite=Lax`（跨站 POST 带不上 cookie），没有再加 Origin 校验。
 - **审核台的边界（M-B3 落地版）**：`ADMIN_KEY` 没配或还是占位值 → `/admin` 全站 503，前台读帖不受影响（原因只 `console.warn`，页面上不写缺了哪个变量）。会话是 `ADMIN_KEY` 签的 HMAC，不含口令也不含 `AUTH_SALT`，`Path=/admin` + `HttpOnly` + `SameSite=Strict` + https 下 `Secure`，8 小时；未登录 401 且不含任何待审字节；动作只吃 urlencoded（>8 KB → 415）并校验 `action`/`kind`/`id` 三个枚举与形状，非法参数退回 `?e=bad`，不进 SQL 也不进 HTML。`mod_log` 记动作和 `ip_hash`，不记原始 IP。审核页一律 `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` + `<meta name="robots">`（`adminHtml()` 统一带，不靠调用方记得传）。
 - **审核台举报动作的边界（M-B3.5）**：与队列动作共用会话、同源检查和枚举校验；`delete_target` 只认举报行里存的 `target_type`/`target_id`，不认表单隐藏字段；只删 pending/approved，删回复结算；目标已删除/驳回时只结案；举报动作把举报理由写进 `mod_log.reason`，从举报删内容写 `from_report`。
-- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（作者删自己的帖就靠它）。
+- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256；IP 哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（作者删自己的帖靠它，别名也由它派生）。`nick_hash` 从 M-B3.8 起不再写入。
 - `AUTH_SALT` 没配就拒绝写入，而不是退化成固定盐。
 - **不做浏览器指纹**。它要发帖页跑采集脚本（超出那一段静态工具栏），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——主题/图片/链接先审决定了冲击波灌不满整个站点；干净回复自动放行则靠 Turnstile、窗口和事后的举报/作者删除/管理员删除兜底。
 - UA、`sec-ch-ua`、`Accept-Language` 这类**服务端本来就看得到的头**可以哈希成一个软权重，只用来调低限流阈值，不用于识别身份；不为此加一行 JS。
