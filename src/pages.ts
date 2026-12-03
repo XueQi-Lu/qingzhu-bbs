@@ -61,11 +61,16 @@ export interface WriteCtx {
   notice: string;
   /** 当前访客的 author_hash（来自签名 cookie）；没有合法 cookie 时是空串。只用于判断归属。 */
   viewerHash: string;
+  /** R2 绑定在不在：不在时文字帖照常，图片入口整块不渲染。 */
+  mediaOpen: boolean;
 }
 
 const NOTICES: Record<string, string> = {
   done: '收到了，这条先进待审队列；放行后就出现在这里。',
+  live: '已发布。',
   deleted: '已删除。',
+  img: '图片太大或格式不支持：JPEG/PNG/WebP/GIF，单张 ≤ 2 MB。',
+  media: '图片上传暂未开放。',
   fast: '提交得太快，等几秒钟再发一次。',
   stale: '这个表单开太久了，刷新页面重新填。',
   turnstile: '人机验证没通过，刷新页面再试一次。',
@@ -86,6 +91,7 @@ const NOTICES_FALLBACK = '这条没发出去，刷新页面再试一次。';
 export function noticeHtml(query: URLSearchParams): string {
   const done = query.get('done') ?? '';
   if (done === '1') return noticeBlock(NOTICES['done'] ?? NOTICES_FALLBACK, false);
+  if (done === 'live') return noticeBlock(NOTICES['live'] ?? NOTICES_FALLBACK, false);
   if (done === 'deleted') return noticeBlock(NOTICES['deleted'] ?? NOTICES_FALLBACK, false);
   const code = query.get('e') ?? '';
   if (!code) return '';
@@ -94,6 +100,37 @@ export function noticeHtml(query: URLSearchParams): string {
 
 function noticeBlock(text: string, err: boolean): string {
   return `<p class="notice${err ? ' err' : ''}">${esc(text)}</p>`;
+}
+
+/** 文本命令按钮：值都是固定的 Markdown 片段，compose.js 只做插入，不执行任何内容。 */
+const MD_TOOLS: ReadonlyArray<readonly [string, string, 'wrap' | 'prefix' | 'insert']> = [
+  ['**', '粗体', 'wrap'],
+  ['*', '斜体', 'wrap'],
+  ['~~', '删除线', 'wrap'],
+  ['`', '代码', 'wrap'],
+  ['> ', '引用', 'prefix'],
+  ['- ', '列表', 'prefix'],
+  ['[文字](https://)', '链接', 'insert'],
+];
+
+const KAOMOJI = [
+  '(´･ω･`)',
+  '(・ω・)',
+  '(￣▽￣)',
+  '(＾▽＾)',
+  '(´∀｀)',
+  '(；ω；)',
+  '(￣ー￣)',
+  '(・_・;)',
+];
+
+function toolbarHtml(): string {
+  const md = MD_TOOLS.map(
+    ([value, label, mode]) => `<button type="button" class="tool" data-${mode}="${esc(value)}">${esc(label)}</button>`,
+  ).join('');
+  const kao = KAOMOJI.map((k) => `<button type="button" class="tool" data-insert="${esc(k)}">${esc(k)}</button>`).join('');
+  return `<div class="mdtool" role="group" aria-label="Markdown 命令">${md}</div>
+<div class="kaotool" role="group" aria-label="颜文字">${kao}</div>`;
 }
 
 /** 发帖 / 回帖表单。蜜罐字段填了就当成功（服务端丢弃），所以这里给它一个像样的名字。 */
@@ -121,20 +158,31 @@ function writeFormHtml(
     ? `<div class="cf-turnstile" data-sitekey="${esc(write.sitekey)}" data-theme="dark" data-appearance="always"></div>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
     : '<p class="notice err">人机验证未配置。</p>';
+  const policy =
+    form.intent === 'post'
+      ? '主题帖一律先审；带图片的回复也先审。'
+      : '无图、无链接、无命中词的纯文本/颜文字回复会直接发布；其余进待审。';
+  const imageField = write.mediaOpen
+    ? `<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+<p class="dim small">JPEG/PNG/WebP/GIF，单张 ≤ 2 MB；JPEG/PNG 的 EXIF/GPS 会在服务端剥掉，WebP/GIF 原样存储。</p>`
+    : '<p class="dim small">图片上传暂未开放（缺少 R2 绑定）。</p>';
 
   return `<details class="write">
 <summary>${esc(form.summary)}</summary>
-<form method="post" action="/submit" class="wform">
+<form method="post" action="/submit" enctype="multipart/form-data" class="wform">
 ${hidden}
 <span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
 ${form.intent === 'post' ? '<label>标题<input type="text" name="title" maxlength="120" placeholder="一句话说清楚" required></label>' : ''}
 <label>昵称<input type="text" name="nick" maxlength="24" placeholder="留空即匿名"></label>
-<label>正文<textarea name="body" rows="8" maxlength="20000" placeholder="支持 Markdown；链接最多两个" required></textarea></label>
+${toolbarHtml()}
+<label>正文<textarea name="body" rows="8" maxlength="20000" placeholder="支持 Markdown；链接最多两个；颜文字可直接输入或用上面的按钮" required></textarea></label>
+${imageField}
 ${widget}
-<noscript><p class="dim">人机验证要跑 JS，脚本关掉时这个表单发不出去，读帖不受影响。</p></noscript>
+<noscript><p class="dim">人机验证要跑 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。</p></noscript>
 <button type="submit">${esc(form.submit)}</button>
-<p class="dim small">提交后进入待审队列，通过后才会显示；不会公开 IP 与设备信息。</p>
+<p class="dim small">${esc(policy)} 不会公开 IP 与设备信息。</p>
 </form>
+<script src="/assets/compose.js" defer></script>
 </details>`;
 }
 
@@ -206,6 +254,7 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
   <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)} · ${esc(fmt(r.created_at))}${report}</div>
   ${owner ? deleteForm('reply', r.id, '删除这楼') : ''}
   <div class="md">${body.html}</div>
+  ${r.image_id ? `<img class="post-img" src="/img/${r.image_id}" alt="回复图片" loading="lazy">` : ''}
 </li>`;
     },
   );
@@ -223,6 +272,7 @@ ${write.notice}
 ${postOwner ? deleteForm('post', thread.id, '删除这贴') : ''}
 <article class="post">
   <div class="md">${main.html}</div>
+  ${thread.image_id ? `<img class="post-img" src="/img/${thread.image_id}" alt="帖子图片" loading="lazy">` : ''}
 </article>
 <ol class="replies">${replies.length ? replies.join('\n') : '<li class="dim">（还没有回复）</li>'}</ol>
 ${nav}
@@ -232,6 +282,6 @@ ${writeFormHtml(write, {
   postId: thread.id,
   locked: !!board?.locked,
   summary: '回这一贴',
-  submit: '提交到待审队列',
+  submit: '提交回复',
 })}`;
 }

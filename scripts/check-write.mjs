@@ -61,12 +61,14 @@ const S = {
   tooFast: 18, stale: 19, noTitle: 20, longTitle: 21, longNick: 22,
   replyHappy: 23, replyLogSlug: 24, anonNoNickBucket: 25, forgedCookie: 26, cookieReuse: 37, cjkBig: 27,
   replyShape: 48, replyEmptyBody: 49, postShape: 50,
+  autoReply: 60,
   ipHour: 31, ipDay: 32, queue: 33, nickDay: 34, visitorDay: 35, minInterval: 36,
   unknownBoard: 41, lockedBoard: 42, replyPendingPost: 43, replyNoPost: 44, replyLockedBoard: 45, badBoard: 47,
 };
 const EXPECT = new Map([
   [S.happyThread, 1], [S.cleanTitle, 1], [S.xssBody, 1], [S.forgedCookie, 1], [S.cookieReuse, 1],
   [S.replyHappy, 1], [S.replyLogSlug, 1], [S.anonNoNickBucket, 1], [S.cjkBig, 1], [S.replyShape, 1], [S.postShape, 1],
+  [S.autoReply, 1],
   [S.replyEmptyBody, 0],
   [S.honeypot, 0], [S.noToken, 0], [S.emptyToken, 0], [S.longToken, 0], [S.tooFast, 0], [S.stale, 0],
   [S.noTitle, 0], [S.longTitle, 0], [S.longNick, 0], [S.unknownBoard, 0], [S.lockedBoard, 0], [S.badBoard, 0],
@@ -104,14 +106,16 @@ function prg(res) {
   const loc = res.headers.get('location') ?? '';
   let code = '';
   let path = '';
+  let done = '';
   try {
     const u = new URL(loc, BASE);
     path = u.pathname;
-    code = u.searchParams.get('e') ?? (u.searchParams.get('done') ? 'done' : '');
+    done = u.searchParams.get('done') ?? '';
+    code = u.searchParams.get('e') ?? (done ? 'done' : '');
   } catch {
     /* Location 缺失或畸形，交给下面的断言判负 */
   }
-  return { status: res.status, loc, path, code, cookies: res.headers.getSetCookie?.() ?? [] };
+  return { status: res.status, loc, path, code, done, cookies: res.headers.getSetCookie?.() ?? [] };
 }
 
 /**
@@ -169,8 +173,9 @@ function d1(sql) {
 }
 
 // ---------------------------------------------------------------- 预置额度桶
-const REPLY_MARK = '写入验收回复 2 号楼';
-const LOG_REPLY_MARK = '写入验收回复 log 楼';
+const REPLY_MARK = '写入验收回复 2 号楼 https://example.com/reply';
+const LOG_REPLY_MARK = '写入验收回复 log 楼 https://example.com/log';
+const AUTO_MARK = '写入验收自动放行回复 (´･ω･`)';
 const SEEDS = [
   // 小时桶：6 条都在最近一小时内、但比 60 秒早，确保撞的是 ipHour 而不是最小间隔。
   { n: S.ipHour, count: 6, age: 300, status: 'approved' },
@@ -207,6 +212,11 @@ const probeIpHashes = [];
 for (const n of Object.values(S)) probeIpHashes.push(q(await ipHashOf(ipOf(n))));
 d1(`DELETE FROM posts WHERE id BETWEEN 7000 AND 7999 OR title LIKE 'seed 占位 %' OR ip_hash IN (${probeIpHashes.join(',')})`);
 d1(`DELETE FROM replies WHERE ip_hash IN (${probeIpHashes.join(',')}) OR body_md IN (${q(REPLY_MARK)}, ${q(LOG_REPLY_MARK)})`);
+// 上一次的回帖可能把 2/3 号楼的计数顶过；按当前 approved 回复重算，保证重复跑时 fixture 形状不变。
+d1(`UPDATE posts SET
+      reply_count = (SELECT COUNT(*) FROM replies WHERE post_id = posts.id AND status = 'approved'),
+      last_reply_at = (SELECT MAX(created_at) FROM replies WHERE post_id = posts.id AND status = 'approved')
+    WHERE id IN (2, 3)`);
 d1(`INSERT INTO posts (id, title, board_id, body_md, author_name, status, created_at, author_hash, nick_hash, ip_hash, slug) VALUES ${tuples.join(',')}`);
 
 // ---------------------------------------------------------------- 方法 / 体量
@@ -328,7 +338,7 @@ let happyAuthorHash = '';
 
   // 上面几条都是脚本自己挑字段。这两条改成从页面 HTML 里读字段名再提交：
   // 端点要求什么、表单给了什么，对不上就该在这里红，而不是等真实用户回帖失败。
-  const shapeReply = await submitAsRendered('/post/2', { body: '按 /post/2 渲染出的表单回帖' }, ipOf(S.replyShape));
+  const shapeReply = await submitAsRendered('/post/2', { body: '按 /post/2 渲染出的表单回帖 https://example.com/shape' }, ipOf(S.replyShape));
   check('表单形状：回帖字段里没有 title', shapeReply.names.length > 0 && !shapeReply.names.includes('title'), shapeReply.names.join(','));
   check('表单形状：照页面原样回帖能过（不再被 title 必填挡住）', shapeReply.code === 'done', `${shapeReply.status} ${shapeReply.code || shapeReply.loc}`);
   const shapePost = await submitAsRendered('/b/tea', { title: '按 /b/tea 渲染出的表单发帖', body: '字段名从 HTML 读出来，不手抄。' }, ipOf(S.postShape));
@@ -344,6 +354,12 @@ let happyAuthorHash = '';
   const reuse = await submit({ title: '写入验收复用 cookie', body: '已有合法 cookie 时不该重发。' }, { ip: ipOf(S.cookieReuse), cookie: COOKIE_FRESH });
   check('合法 cookie 直接复用', reuse.code === 'done', reuse.code);
   check('复用时不再发 Set-Cookie', reuse.cookies.length === 0, reuse.cookies.join(' | '));
+
+  // 只回帖自动：无图、无链接、零命中的纯文本/颜文字直接发布。
+  const auto = await submit({ intent: 'reply', post: '3', body: AUTO_MARK }, { ip: ipOf(S.autoReply) });
+  check('纯文本/颜文字回复 303', auto.status === 303, String(auto.status));
+  check('自动放行返回 done=live', auto.done === 'live', `${auto.done} ${auto.loc}`);
+  check('自动放行回到 /post/3', auto.path === '/post/3', auto.path);
 }
 
 console.log('\n额度桶');
@@ -381,6 +397,13 @@ cols.push(`(SELECT author_hash FROM posts WHERE ip_hash = ${q(await ipHashOf(ipO
 cols.push(`(SELECT author_hash FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.forgedCookie)))} LIMIT 1) AS forged_author_hash`);
 cols.push(`(SELECT reply_count FROM posts WHERE id = 2) AS p2_reply_count`);
 cols.push(`(SELECT last_reply_at FROM posts WHERE id = 2) AS p2_last_reply_at`);
+cols.push(`(SELECT status FROM replies WHERE body_md = ${q(AUTO_MARK)} LIMIT 1) AS auto_status`);
+cols.push(`(SELECT approved_at FROM replies WHERE body_md = ${q(AUTO_MARK)} LIMIT 1) AS auto_approved_at`);
+cols.push(`(SELECT id FROM replies WHERE body_md = ${q(AUTO_MARK)} LIMIT 1) AS auto_id`);
+cols.push(`(SELECT created_at FROM replies WHERE body_md = ${q(AUTO_MARK)} LIMIT 1) AS auto_created_at`);
+cols.push(`(SELECT reply_count FROM posts WHERE id = 3) AS p3_reply_count`);
+cols.push(`(SELECT last_reply_at FROM posts WHERE id = 3) AS p3_last_reply_at`);
+cols.push(`(SELECT actor || '/' || reason FROM mod_log WHERE action = 'auto_approve' AND target_type = 'reply' AND target_id = (SELECT id FROM replies WHERE body_md = ${q(AUTO_MARK)}) LIMIT 1) AS auto_actor`);
 cols.push(`(SELECT COUNT(*) FROM replies WHERE body_md = ${q(REPLY_MARK)}) AS reply_rows`);
 cols.push(`(SELECT COUNT(*) FROM replies WHERE body_md = ${q(LOG_REPLY_MARK)}) AS log_reply_rows`);
 cols.push(`(SELECT post_id FROM replies WHERE body_md = ${q(REPLY_MARK)} LIMIT 1) AS reply_post_id`);
@@ -407,7 +430,25 @@ check('回帖只落 1 行 pending', Number(row.reply_rows) === 1 && row.reply_st
 check('回帖挂在正确的帖子下', Number(row.reply_post_id) === 2, String(row.reply_post_id));
 check('待审回复不动 reply_count', Number(row.p2_reply_count) === 1, String(row.p2_reply_count));
 check('待审回复不动 last_reply_at', row.p2_last_reply_at === '2026-12-04T00:30:00.000Z', String(row.p2_last_reply_at));
+check('带链接的回复仍进待审（不自动放行）', row.reply_status === 'pending', String(row.reply_status));
+check('自动放行回复落 approved', row.auto_status === 'approved', String(row.auto_status));
+check('自动放行回复写了 approved_at', !!row.auto_approved_at, String(row.auto_approved_at));
+check('自动放行把楼上计数结算为 1', Number(row.p3_reply_count) === 1, String(row.p3_reply_count));
+check('last_reply_at 等于自动放行那条的时间', row.p3_last_reply_at === row.auto_created_at, `${row.p3_last_reply_at} vs ${row.auto_created_at}`);
+check('mod_log 记 auto_approve / system', row.auto_actor === 'system/clean_reply', String(row.auto_actor));
 check('log 帖也能收到待审回复', Number(row.log_reply_rows) === 1, String(row.log_reply_rows));
+
+// ---------------------------------------------------------------- 回帖自动放行的前台结果
+console.log('\n回帖自动放行');
+{
+  const p3 = await get('/post/3');
+  check('自动放行回复出现在前台', p3.body.includes(AUTO_MARK), (p3.body.match(/自动放行[\s\S]{0,20}/) ?? [''])[0]);
+  check('帖子页回复数为 1', p3.body.includes('1 回复'), (p3.body.match(/\d+ 回复/) ?? [''])[0]);
+  const live = await get('/post/3?done=live');
+  check('done=live 提示已发布', live.body.includes('已发布'), (live.body.match(/class="notice[^>]*>([^<]{0,20})/) ?? [''])[1]);
+  const tech = await get('/b/tech');
+  check('板块页把回复数显示出来', /D1 的 batch 只算一次查询[\s\S]{0,260}?1 回/.test(tech.body), (tech.body.match(/\d+ 回\b/g) ?? []).join(','));
+}
 
 // ---------------------------------------------------------------- 前台看不见 pending
 console.log('\npending 内容不得出现在任何前台出口');

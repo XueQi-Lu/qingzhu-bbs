@@ -14,6 +14,7 @@ import type { WriteCtx } from './pages';
 import { noticeHtml } from './pages';
 import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
 import { flagsJson, scan, scanSubmission } from './lexicon';
+import { MEDIA_LIMITS, putImage, sniffImage, type ImageKind, type StoredImage } from './media';
 import {
   authorHash,
   clientIp,
@@ -58,6 +59,7 @@ const TOKEN_MAX = 2048;
 const ZW = /[\u200B-\u200D\uFEFF]/g;
 const BOARD = /^[a-z0-9_-]{1,24}$/;
 const ID = /^\d{1,9}$/;
+const LINK = /https?:\/\//i;
 
 /** 单行字段：控制字符、零宽字符全清，换行和连续空白压成一个空格。 */
 export function cleanOneLine(value: string): string {
@@ -100,6 +102,7 @@ export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCt
     ts: Math.floor(Date.now() / 1000),
     notice: noticeHtml(new URL(request.url).searchParams),
     viewerHash,
+    mediaOpen: !!env.BBS_MEDIA,
   };
 }
 
@@ -176,13 +179,35 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   if (!gate.open) return unavailable('/submit', gate.reason);
 
   const type = request.headers.get('Content-Type') ?? '';
-  if (!type.toLowerCase().startsWith('application/x-www-form-urlencoded')) {
-    return unsupportedType('/submit');
-  }
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength > LIMITS.formBytesMax) return tooLarge('/submit');
+  const lower = type.toLowerCase();
+  const isUrlencoded = lower.startsWith('application/x-www-form-urlencoded');
+  const isMultipart = lower.startsWith('multipart/form-data');
+  if (!isUrlencoded && !isMultipart) return unsupportedType('/submit');
 
-  const form = new URLSearchParams(new TextDecoder('utf-8').decode(raw));
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > (isMultipart ? MEDIA_LIMITS.multipartBytes : LIMITS.formBytesMax)) {
+    return tooLarge('/submit');
+  }
+
+  let form: URLSearchParams;
+  let imageFile: File | null = null;
+  if (isUrlencoded) {
+    form = new URLSearchParams(new TextDecoder('utf-8').decode(raw));
+  } else {
+    let data: FormData;
+    try {
+      data = await new Response(raw, { headers: { 'Content-Type': type } }).formData();
+    } catch {
+      return unsupportedType('/submit');
+    }
+    form = new URLSearchParams();
+    data.forEach((value, key) => {
+      if (typeof value === 'string') form.append(key, value);
+    });
+    const file = data.get('image');
+    if (file instanceof File && file.size > 0) imageFile = file;
+  }
+
   const intent = form.get('intent');
   const boardId = form.get('board') ?? '';
   const targetId = form.get('post') ?? '';
@@ -275,21 +300,98 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   const flags = flagsJson(hit);
   const flagLevel = hit.level;
 
+  // 图片在额度/文本都过关之后才读；限流挡掉的提交不花图片 CPU，也不占 R2。
+  let image: { kind: ImageKind; bytes: Uint8Array } | null = null;
+  if (imageFile) {
+    if (!env.BBS_MEDIA) return redirect(`${back}?e=media`);
+    if (imageFile.size > MEDIA_LIMITS.imageBytes) return redirect(`${back}?e=img`);
+    const bytes = new Uint8Array(await imageFile.arrayBuffer());
+    const kind = sniffImage(bytes);
+    if (!kind) return redirect(`${back}?e=img`);
+    image = { kind, bytes };
+  }
+
+  // 只回帖自动：主题帖、图片、带链接、命中词一律待审。
+  // 「带链接」按 http(s):// 粗判，宁可让链接帖多过一道人工，也不让新广告域名直接上线。
+  const auto = intent === 'reply' && !image && hit.level === 0 && !LINK.test(body);
+  const status = auto ? 'approved' : 'pending';
+  const approvedAt = auto ? nowIso : null;
+
+  let stored: StoredImage | null = null;
+  if (image) {
+    try {
+      stored = await putImage(env.BBS_MEDIA!, image.bytes, image.kind);
+    } catch (err) {
+      console.warn(`media put failed: ${String(err)}`);
+      return redirect(`${back}?e=media`);
+    }
+  }
+
   const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, flags, flag_level)
                    VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)`;
-  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, flags, flag_level)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8, ?9)`;
+  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`;
+  const attachSql = `INSERT INTO attachments (target_type, target_id, r2_key, mime, bytes, created_at)
+                     VALUES (?1, last_insert_rowid(), ?2, ?3, ?4, ?5)`;
 
-  if (intent === 'post') {
-    await env.BBS_DB.prepare(postSql).bind(boardId, title, body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel).run();
-  } else {
-    await env.BBS_DB.prepare(replySql).bind(Number(targetId), body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel).run();
+  try {
+    if (intent === 'post') {
+      const insert = env.BBS_DB.prepare(postSql).bind(
+        boardId, title, body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel,
+      );
+      if (stored) {
+        await env.BBS_DB.batch([
+          insert,
+          env.BBS_DB.prepare(attachSql).bind('post', stored.key, stored.mime, stored.bytes, nowIso),
+        ]);
+      } else {
+        await insert.run();
+      }
+    } else {
+      const stmts = [
+        env.BBS_DB
+          .prepare(replySql)
+          .bind(Number(targetId), body, shownNick, aHash, ipH, nickH, status, nowIso, approvedAt, flags, flagLevel),
+      ];
+      if (stored) {
+        stmts.push(env.BBS_DB.prepare(attachSql).bind('reply', stored.key, stored.mime, stored.bytes, nowIso));
+      }
+      if (auto) {
+        stmts.push(
+          env.BBS_DB.prepare(
+            `UPDATE posts SET
+                reply_count = (SELECT COUNT(*) FROM replies WHERE post_id = posts.id AND status = 'approved'),
+                last_reply_at = (SELECT MAX(created_at) FROM replies WHERE post_id = posts.id AND status = 'approved')
+             WHERE id = (SELECT post_id FROM replies WHERE id = last_insert_rowid())`,
+          ),
+        );
+        stmts.push(
+          env.BBS_DB
+            .prepare(
+              `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
+               VALUES ('auto_approve', 'reply', last_insert_rowid(), 'system', 'clean_reply', ?1, ?2)`,
+            )
+            .bind(nowIso, ipH),
+        );
+      }
+      await env.BBS_DB.batch(stmts);
+    }
+  } catch (err) {
+    // 图片已经进 R2 但 D1 没写成：尽力删掉，避免孤儿对象。删失败只记日志。
+    if (stored && env.BBS_MEDIA) {
+      try {
+        await env.BBS_MEDIA.delete(stored.key);
+      } catch (cleanupErr) {
+        console.warn(`media orphan: ${String(cleanupErr)}`);
+      }
+    }
+    throw err;
   }
 
   const targetUrl = intent === 'post' ? `/b/${boardId}` : c.target_slug ? `/log/${c.target_slug}` : `/post/${targetId}`;
   const headers: Record<string, string> = {};
   if (newVid) headers['Set-Cookie'] = visitorCookie(await signVisitor(salt, newVid), new URL(request.url).protocol === 'https:');
-  return redirect(`${targetUrl}?done=1`, headers);
+  return redirect(`${targetUrl}?done=${auto ? 'live' : '1'}`, headers);
 }
 
 function notFoundSubmit(): Response {

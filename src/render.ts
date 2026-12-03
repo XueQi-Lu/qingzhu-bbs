@@ -58,7 +58,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 ${body}
 </main>
 <footer class="foot">
-  <p>Lu Xueqi · @ailciat · 发言为访客匿名提交，先审后放。</p>
+  <p>Lu Xueqi · @ailciat · 访客匿名提交；主题与图片先审，干净纯文本回复自动放行。</p>
   ${path.startsWith('/admin') ? '' : '<p class="dim small">本站为个人站点，内容由访客发布，不代表站长立场；发现违规内容请点帖子或回复旁的「举报」反馈。</p>'}
 </footer>
 </body>
@@ -74,7 +74,7 @@ ${body}
 const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy': [
     "default-src 'none'",
-    'script-src https://challenges.cloudflare.com',
+    "script-src 'self' https://challenges.cloudflare.com",
     'frame-src https://challenges.cloudflare.com',
     "style-src 'self'",
     "img-src 'self' data:",

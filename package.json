@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "wrangler pages dev --persist-to .wrangler/state --port 8787",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "wrangler d1 execute bbs-local --local --file=./migrations/0001_init.sql && wrangler d1 execute bbs-local --local --file=./migrations/0002_boards.sql && wrangler d1 execute bbs-local --local --file=./migrations/0003_flags.sql && wrangler d1 execute bbs-local --local --file=./migrations/0004_reports.sql",
-    "db:migrate:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql && wrangler d1 execute bbs --remote --file=./migrations/0002_boards.sql && wrangler d1 execute bbs --remote --file=./migrations/0003_flags.sql && wrangler d1 execute bbs --remote --file=./migrations/0004_reports.sql",
+    "db:migrate:local": "wrangler d1 execute bbs-local --local --file=./migrations/0001_init.sql && wrangler d1 execute bbs-local --local --file=./migrations/0002_boards.sql && wrangler d1 execute bbs-local --local --file=./migrations/0003_flags.sql && wrangler d1 execute bbs-local --local --file=./migrations/0004_reports.sql && wrangler d1 execute bbs-local --local --file=./migrations/0005_attachments.sql",
+    "db:migrate:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql && wrangler d1 execute bbs --remote --file=./migrations/0002_boards.sql && wrangler d1 execute bbs --remote --file=./migrations/0003_flags.sql && wrangler d1 execute bbs --remote --file=./migrations/0004_reports.sql && wrangler d1 execute bbs --remote --file=./migrations/0005_attachments.sql",
     "db:reset:local": "rm -rf .wrangler && npm run db:migrate:local",
     "db:fixture:local": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql",
     "db:fixture:injection": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-injection.sql",
@@ -18,6 +18,7 @@
     "check:write": "node scripts/check-write.mjs",
     "check:admin": "node scripts/check-admin.mjs",
     "check:reports": "node scripts/check-reports.mjs",
+    "check:media": "node scripts/check-media.mjs",
     "lexicon:import": "node scripts/import-lexicon.mjs",
     "check:lexicon": "node scripts/check-lexicon.mjs",
     "lexicon:check": "node scripts/import-lexicon.mjs --check"

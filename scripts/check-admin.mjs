@@ -81,7 +81,7 @@ const B = {
   deny2: bodyWith('admin验收B正文二', deny2),
   prio: bodyWith('admin验收C正文', prioPick.term),
   reply1: bodyWith('admin验收回一正文', denyPick.term),
-  reply2: 'admin验收回二正文。干净的回复。',
+  reply2: 'admin验收回二正文。干净的回复。https://example.com/clean',
 };
 
 function d1(sql) {

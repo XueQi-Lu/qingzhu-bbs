@@ -1,5 +1,7 @@
 export interface Env {
   BBS_DB: D1Database;
+  /** 用户上传的图片存这里；没绑定时文字帖仍可用，图片上传入口关闭。 */
+  BBS_MEDIA?: R2Bucket;
   TURNSTILE_SITEKEY: string;
   TURNSTILE_SECRET: string;
   /** 签名楼主 cookie 与哈希 IP 用的盐。缺失时写入端点必须拒绝服务，不能退化成固定盐。 */

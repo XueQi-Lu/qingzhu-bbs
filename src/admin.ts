@@ -292,6 +292,7 @@ const RECENT_LABEL: Record<string, string> = {
   approve: '通过',
   reject: '驳回',
   delete: '删除',
+  auto_approve: '自动放行',
   report_handle: '已处理',
   report_dismiss: '已忽略',
 };
@@ -343,6 +344,7 @@ function itemHtml(item: QueueItem, filters: QueueFilters, boardNames: Map<string
 <p class="meta"><span class="num">${esc(where)}</span> · ${esc(boardNames.get(item.board_id) ?? item.board_id)} · ${esc(item.author_name)} · <time datetime="${esc(item.created_at)}">${esc(fmt(item.created_at))}</time> ${link}</p>
 ${chips(flags)}
 <div class="qbody">${marked(item.body_md, terms)}</div>
+${item.image_id ? `<img class="qimg" src="/admin/image/${item.image_id}" alt="待审图片" loading="lazy">` : ''}
 ${actionForm(item, filters)}
 </article>`;
 }

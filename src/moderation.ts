@@ -24,6 +24,7 @@ export interface QueueItem {
   created_at: string;
   flag_level: number;
   flags: string | null;
+  image_id: number;
 }
 
 export interface QueueFilters {
@@ -39,14 +40,16 @@ export const queueSize = QUEUE_SIZE;
 const QUEUE_BODY = `
   SELECT 'post' AS kind, p.id AS id, p.board_id AS board_id, p.id AS post_id, p.title AS title,
          p.body_md AS body_md, p.author_name AS author_name, p.created_at AS created_at,
-         p.flag_level AS flag_level, p.flags AS flags
+         p.flag_level AS flag_level, p.flags AS flags, COALESCE(a.id, 0) AS image_id
     FROM posts p
+    LEFT JOIN attachments a ON a.target_type = 'post' AND a.target_id = p.id
    WHERE p.status = 'pending' AND (?1 = 'all' OR ?1 = 'post')
      AND (?2 = '' OR p.board_id = ?2) AND p.flag_level >= ?3
   UNION ALL
   SELECT 'reply', r.id, p.board_id, r.post_id, p.title, r.body_md, r.author_name, r.created_at,
-         r.flag_level, r.flags
+         r.flag_level, r.flags, COALESCE(a.id, 0)
     FROM replies r JOIN posts p ON p.id = r.post_id
+    LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
    WHERE r.status = 'pending' AND (?1 = 'all' OR ?1 = 'reply')
      AND (?2 = '' OR p.board_id = ?2) AND r.flag_level >= ?3`;
 
@@ -86,6 +89,7 @@ export async function pendingQueue(db: D1Database, f: QueueFilters): Promise<Que
     created_at: s(r, 'created_at'),
     flag_level: n(r, 'flag_level'),
     flags: r.flags === null || r.flags === undefined ? null : String(r.flags),
+    image_id: n(r, 'image_id'),
   }));
   return { items, total, page: safePage, pages: Math.max(1, Math.ceil(total / QUEUE_SIZE)) };
 }
@@ -357,7 +361,7 @@ export async function recentActions(
   const rows = await db
     .prepare(
       `SELECT action, target_type, target_id, created_at FROM mod_log
-        WHERE action IN ('approve','reject','delete','report_handle','report_dismiss') ORDER BY id DESC LIMIT ?1`,
+        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss') ORDER BY id DESC LIMIT ?1`,
     )
     .bind(limit)
     .all<Row>();

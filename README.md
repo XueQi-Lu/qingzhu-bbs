@@ -7,7 +7,9 @@
 
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。
 - **署名默认可空**。留空就显示「匿名」（A岛那个路子）：昵称从来不是身份，只是签名档；能证明「这条是我发的」的只有发帖时服务端下发的那枚签名 cookie，用途限于删自己的贴。既然署名不承担防刷，就没必要强制它。
-- **先审后放**：任何写入落库时都是 `pending`，前台查询只取 `approved`。你在 `/admin` 里点通过，内容才出现。
+- **先审后放，回帖例外**：主题帖与所有图片一律 `pending`；纯文本/颜文字回复只要无图、无链接、零命中就直接 `approved`，其余回复仍待审。前台查询只取 `approved`。
+- **图片**：每条帖子/回复 1 张，JPEG/PNG/WebP/GIF，单张 ≤2 MB；服务端 magic 嗅探、JPEG/PNG 剥 EXIF/GPS、R2 存字节、D1 存附件；未过审的图公开侧一律 404。
+- **发帖工具栏**：Markdown 命令与 8 个颜文字按钮，由本站静态 `compose.js` 在光标处插入；这是页面唯一的自有 JS，读帖仍然不需要 JS。
 - **审核走三桶字库**：`deny`（色情/暴恐/涉枪涉爆）、`priority`（政治/反动/民生/贪腐/疫情/广告/其他）、`allow`（我们自己的减除表）。**命中只排队、不等于判完**，政治类一律不因词表判负；词库细节见下面的「审核词库从哪来」。
 - **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 昵称 / 签名 cookie 三维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
 - **举报入口**：帖子与回复旁各有一个「举报」，只报已过审的内容；同来源同目标当天只收一次，每来源每日 10 条上限。举报不进前台，只进 `/admin` 的待处理列表。
@@ -20,14 +22,15 @@
 | 选择 | 为什么 |
 | --- | --- |
 | Pages Functions 而不是 Workers + Static Assets | Pages 已在用、接 GitHub 后 push 即发布，免费额度按 Workers 计，静态资源不占额度 |
-| 服务端渲染 HTML，页面零自有 JS（只加载 Turnstile 那段校验脚本） | 论坛的内容形态就是「一屏屏文字」；SSR 让无 JS 读者、爬虫、`curl` 都能看到完整页面，也省掉一套前端状态。注意口径是「零**自有** JS」而不是「零 JS」：表单里那段 `challenges.cloudflare.com/turnstile/v0/api.js` 是必需的，断言也只对它开洞 |
+| 服务端渲染 HTML，页面零自有 JS（例外：发帖工具栏 `/assets/compose.js`；Turnstile 是外部校验脚本） | 论坛的内容形态就是「一屏屏文字」；SSR 让无 JS 读者、爬虫、`curl` 都能看到完整页面，也省掉一套前端状态。零**自有** JS 的唯一例外是那张发帖工具栏：静态、同源、不联网，只对 textarea 做插入；读帖仍然不需要 JS。表单里那段 `challenges.cloudflare.com/turnstile/v0/api.js` 是外部校验脚本 |
 | D1 而不是 KV / DO | 列表页需要按 (板块, 状态, 时间) 翻页与计数，这是 SQL 的活；KV 做不到，DO 要自己管一致性 |
+| R2 而不是 D1 / Pages 静态 | 用户图片是二进制、可达 2 MB；D1 行上限 2 MB 且按行计费。R2 免费 10 GB、出站免费。图片要按 `posts/replies.status` 做门禁，所以走 Functions 读，而不是公开静态目录 |
 | 正文只存 Markdown，渲染在请求期 | 少一份冗余数据、改渲染器不用回填；代价是每次读要多花一点 CPU，见下面的额度约束 |
 | 独立仓库、样式复制而不是抽公共包 | 只有两个消费方，一份 CSS 的重复比一层构建期依赖便宜 |
 
 ## 免费额度里会真的影响设计的几条
 
-抓取日期 2026-12-03，来源是 Cloudflare 官方文档（页面 `dateModified` 一并记下）：
+抓取日期 2026-12-03（R2 行 2026-12-04），来源是 Cloudflare 官方文档（页面 `dateModified` 一并记下）：
 
 | 项目 | Free 档 | 出处 |
 | --- | --- | --- |
@@ -41,13 +44,14 @@
 | D1 单次调用查询数 | **50 次**（`db.batch()` 记作 1 次） | 同上 |
 | D1 其他 | 行/字符串 ≤2 MB，SQL ≤100 KB，绑定参数 ≤100，查询超时 30 s，Time Travel 7 天 | 同上 |
 | Turnstile | 服务端 `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`，`secret` + `response` 必填；token ≤2048 字符、有效期 300 秒、设计为单次使用 | turnstile/get-started/server-side-validation（2026-12-01） |
+| R2 | **10 GB-month 存储 / 1,000,000 Class A 写 / 10,000,000 Class B 读 / 月**；出站免费；`DeleteObject` 免费 | r2/pricing（dateModified 2026-10-30） |
 
 由这几条直接推出的硬约束：
 
-1. **CSS / 字体 / 图片必须放静态资源**，不能走 Functions 吐出去——静态免费且不限量，动态每次算请求。Pages 的路由顺序是「静态文件命中优先，未命中才进 Functions」，M-B0/M-B1 已实测确认。反过来也成立：**`_headers` 只作用于静态资源**，函数页的安全头得在 `src/render.ts` 里自己带。
-2. **每次请求的 D1 查询次数要数得过来**：列表页 = 1 次（`batch()` 打包），帖子页 = 1 次。写路径用 `batch()` 把「插入 + 更新计数 + 记 mod_log」压成 1 次查询额度。
-3. **10 ms CPU 意味着请求期不做重活**。Markdown 渲染是纯字符串处理、几十 KB 正文量级，够用；但不许在请求里做语法高亮、图片处理之类。
-4. **500 MB 单库**对纯文字论坛极宽（1000 字/贴 ≈ 3 KB，理论上是十万楼量级），真正会先到的是**行读数**，所以索引不是优化项而是必需项。
+1. **站点自己的 CSS / 字体 / 图片必须放静态资源**，不能走 Functions 吐出去——静态免费且不限量，动态每次算请求。Pages 的路由顺序是「静态文件命中优先，未命中才进 Functions」，M-B0/M-B1 已实测确认。反过来也成立：**`_headers` 只作用于静态资源**，函数页的安全头得在 `src/render.ts` 里自己带。**用户上传的图片是内容，不是站点资源**：它走 R2 + `/img` 门禁，每张图一次 Functions 请求 + 一次 R2 Class B，不在这条静态不限量里。
+2. **每次请求的 D1 查询次数要数得过来**：列表页 = 1 次（`batch()` 打包），帖子页 = 1 次。写路径用 `batch()` 把「插入 + 附件 + 自动放行结算 + mod_log」压成 1 次查询额度。
+3. **10 ms CPU 意味着请求期不做重活**。Markdown 渲染是纯字符串处理、几十 KB 正文量级，够用；图片只做一遍线性剥元数据（2 MB 本机实测 0.9–1.8 ms，见 M-B3.6），不做缩放/转码/语法高亮。multipart 解析与线上 workerd 的 CPU 没有单独计，Free 档上线后要复核。
+4. **500 MB 单库**对纯文字论坛极宽（1000 字/贴 ≈ 3 KB，理论上是十万楼量级），真正会先到的是**行读数**，所以索引不是优化项而是必需项。2 MB × 5000 张图 ≈ R2 免费 10 GB 的上限；D1 只存附件元数据。
 
 ## 目录
 
@@ -58,10 +62,12 @@ functions/        Pages Functions（文件即路由）；只有动态页
   b/[board].ts    板块列表 + ?p= 翻页
   post/[id].ts    帖子详情（按楼号）
   log/[slug].ts   从作品集搬来的长文，保住 /log/<slug> 原地址
-  submit.ts       唯一的写入口：发帖与回帖都走它（intent 区分），只认 POST
+  submit.ts       唯一的写入口：发帖与回帖都走它（intent 区分），接受 urlencoded / multipart（带图）
   report.ts       举报页：GET 看表单、POST 落库；只认 urlencoded
   delete.ts       作者删自己的帖：只认 POST，身份是签名访客 cookie
+  img/[id].ts     公开图片：只在目标 approved 时吐字节，缓存 5 分钟
   admin/index.ts  审核台首页（待审队列 + 待处理举报 + 动作处理），只导出通用 onRequest：GET 看、POST 下动作
+  admin/image/[id].ts  审核台看图：只认 /admin 会话，no-store
   admin/login.ts  口令页与登录 POST（限流、发会话都在这）
   admin/logout.ts 只认同源 POST，动作就是把会话 cookie 置空
   rss.xml.ts      最近 20 帖
@@ -71,22 +77,24 @@ migrations/       D1 的 SQL，按序号应用
   0002_boards.sql 茶馆 / 技术 / 日志 三个板块
   0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
   0004_reports.sql  reports 补 detail / ip_hash + 去重与每日上限索引
+  0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
-  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口
-  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 扫词 → 落库
+  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏与颜文字
+  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 扫词 → 图片 → 落库/自动放行
+  media.ts        图片：magic 嗅探、2 MB 限制、JPEG/PNG 元数据剥离、R2 put
   reports.ts      举报：目标读取、理由枚举、去重与每日上限、落库
   deletion.ts     删帖：验签名 cookie、软删、回复结算、mod_log
   forms.ts        只收 urlencoded 的小工具（举报 / 删帖共用）
   lexicon.ts      匹配器：NFKC+小写规范化、trie 子串、`~` 词边界、SCAN_LIMIT=8000、TERMS_CAP=12
   lexicon-data.ts 编译进 bundle 的词表（deny 1119 / priority 2517 + 上游 commit 元信息），由生成脚本产出
-  moderation.ts   审核台数据层：待审队列、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
-  admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染、命中高亮、三动作 + 举报三动作
-  queries.ts      数据层：每个前台页一次 batch()，一律只取 approved
+  moderation.ts   审核台数据层：待审队列（含附件）、待处理举报、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
+  admin.ts        审核台本身：会话签发与校验、限流、队列与举报卡片渲染（含待审图）、命中高亮、三动作 + 举报三动作
+  queries.ts      数据层：每个前台页一次 batch()，一律只取 approved；帖子/回复 LEFT JOIN 附件
   markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条
   feeds.ts        RSS 2.0 与 sitemap
   security.ts     sha256、按天滚动的 IP / 昵称哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
-  env.ts          Env / Ctx / 行类型
+  env.ts          Env / Ctx / 行类型（BBS_DB / BBS_MEDIA）
 scripts/
   import-logs.mjs           读作品集 content/posts/*.md 生成 0004_import_logs.sql
   import-lexicon.mjs        钉死上游 commit，把敏感词表裁成 lexicon/ 的三桶字表；--check 查产物漂移
@@ -95,13 +103,15 @@ scripts/
   fixtures-write.sql        只读板块 + 一条归档帖，用来证明回帖锁看的是板块而不是表单字段
   check-readonly.mjs        只读页的路线断言
   check-injection.mjs       三条输出路径（HTML / XML / 响应头）的注入断言
-  check-write.mjs           写入与限流断言（自己算哈希、自己播种、一条 SELECT 收口）
+  check-write.mjs           写入与限流断言（含回帖自动放行、链接/图片仍待审）
   check-write-negative.mjs  两台负例实例：always-fail 密钥判负 / 密钥没配时入口关闭
   check-lexicon.mjs         匹配器断言（直接 import src/lexicon.ts）+ 扫描 CPU 实测
   check-admin.mjs           审核台断言：未登录不泄漏、口令、会话、限流、队列排序高亮、三动作、退出
   check-reports.mjs         举报 / 作者删帖 / 页脚免责：125 条断言（页面真表单、去重上限、归属、结算）
+  check-media.mjs           图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行：70 条断言
 public/
-  assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台的队列卡片 + 举报表单与删帖确认
+  assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台队列卡片 + 举报/删帖 + 工具栏/图片
+  assets/compose.js 发帖工具栏：本站唯一自有 JS，静态、不联网、只做 setRangeText
   fonts/          VT323 / JetBrains Mono / Fusion Pixel 12px（中文像素回退）+ OFL 许可证
   404.html        静态 404
   _headers        静态资源的 CSP 与缓存策略（Functions 的响应吃不到，见实测）
@@ -110,16 +120,16 @@ lexicon/          审核词库（M-B3 用），由 import-lexicon.mjs 生成
   priority.txt    2517 条：政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他——只排序，不判负
   allow.txt       我们自己的减除表 3 条（手写，生成时不覆盖）
   LICENSE.upstream.txt  上游 MIT 原文，随产物一起留着
-wrangler.json     只为本地 dev 存在；线上绑定在 Cloudflare 后台配
+wrangler.json     本地 dev 的 D1 + R2 绑定；线上 D1/R2 绑定在 Cloudflare 后台配（R2 桶 bbs-media）
 ```
 
 ## 本地跑起来
 
 ```bash
 npm install
-npm run db:reset:local               # 清 .wrangler/state、建表、灌三个板块、加 flags 列
+npm run db:reset:local               # 清 .wrangler/state、建 0001–0005 表、灌三个板块
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
-npm run dev                          # http://127.0.0.1:8787，绑定来自 wrangler.json
+npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
 npm run db:fixture:injection         # 追加注入探针
 npm run check:injection              # HTML / XML / 响应头三条输出路径的注入断言
@@ -128,11 +138,12 @@ npm run check:write                  # 写入与限流断言，会自己播种 4
 npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
 npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口
-npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台，放最后
+npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台
+npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行；放最后
 ```
 
-`--local` 的 D1 落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。
-`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那四条。
+`--local` 的 D1 和 R2 都落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。生产上要先 `wrangler r2 bucket create bbs-media`，再在 Pages 项目里把 `BBS_MEDIA` 绑到这个桶。
+`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那五条。
 **一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
 起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，五个 check 脚本都吃这个变量（本轮实测跑在 8793）。
 审核台的本地口令是 `wrangler.json` 里的占位值 `local-only-admin-key-not-a-real-secret`，**线上必须在 Cloudflare 后台配一条真的强随机 `ADMIN_KEY`**（本机不代配、也不经对话）。没配、或还是占位值时 `/admin` 整站返回 503 并说明原因，前台读帖不受影响；缺 `AUTH_SALT` 同样关（登录失败要按 `ip_hash` 计窗口，没盐就只能记裸 IP 的无盐哈希，那不如不记）。
@@ -147,6 +158,21 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.6 实测记录（2026-12-04，本地）
+
+工具链：`wrangler 4.170.0` / `workerd 1.20261129.1` / `typescript 5.9.3`，dev 跑在 **8787**；本地绑定含 `env.BBS_DB` 与 `env.BBS_MEDIA (R2 Bucket, local)`。
+
+- **断言**：`check:local` **80 / 0**、`check:injection` **41 / 0**、`check:write` **136 / 0**、`check:lexicon` **61 / 0**、`check:admin` **115 / 0**、`check:reports` **125 / 0**、`check:media` **70 / 0**，合计 **628 条**。`npx tsc --noEmit` 干净。`npm run lexicon:check` 输出「40 个代码/内容文件里命中 0 个词」；README 提及（不计误伤）：adult、porn、炸药、出售炸药、疫情、代理。
+- **反向验证**：把三处故意改坏——去掉「图片/链接不自动放行」、`sanitizeImage` 直接返回原字节、公开图路由不看 `visible`——`check:media` 得到 **59 通过 / 11 失败**，`check:write` 得到 **132 / 4**，红的正好是「带链接回复仍待审」「带图回复先审」「未过审图公开 404」「公开 JPEG/PNG 不含元数据标记」「待审回复不动计数」等。改回后同一轮 **70 / 0** 与 **136 / 0**。
+- **图片写路径**：`/submit` 同时接受 urlencoded 与 multipart；multipart 整包上限 **4 MB**，单图 **≤2 MB**，接受 JPEG/PNG/WebP/GIF，**SVG 一律拒**。字节先 magic 嗅探（不信浏览器的 Content-Type），JPEG 剥 APP1/APP2/APP13/COM、PNG 剥 tEXt/zTXt/iTXt/eXIf，WebP/GIF 先原样；然后 `R2.put(随机 UUID.扩展名)`，D1 只写 `attachments` 元数据。一次带图提交 = **1 次 SELECT + 1 次 batch**（帖子/回复 + 附件，`last_insert_rowid()` 串起来）；R2 put 在 D1 之前，D1 失败会尽力删对象。
+- **2 MB 剥离实测（本机 Node）**：JPEG **0.9–1.2 ms**、PNG **1.2–1.8 ms**（多轮）。这只测了 `strip*` 本身；multipart 解析和 workerd 线上 CPU 没有单独计，Free 档 10 ms 仍需上线后复核。2 MB × 5000 张 ≈ R2 免费 10 GB。
+- **图片读路径**：`/img/<id>` 只在目标 `approved` 时吐字节（回复还要求楼上 approved），公开缓存 5 分钟、`nosniff`；未过审/已删/不存在一律 404，不解释原因。`/admin/image/<id>` 只认 `/admin` 会话，待审、已删都能看，`no-store`。图走 Functions 而不是静态目录：一张图一次请求 + 一次 R2 Class B。
+- **回帖自动放行**：只对 `intent=reply` 且**无图、无 `http(s)://` 链接、词表零命中**的纯文本/颜文字生效；直接写 `approved` + `approved_at`，同一次 batch 里结算 `reply_count/last_reply_at`，并写 `mod_log(action=auto_approve, actor=system, reason=clean_reply)`。主题帖、带图、带链接、命中词全部 `pending`。自动放行回执是 `?done=live`（「已发布」），待审仍是 `?done=1`。
+- **发帖工具栏**：`compose.js` 是本项目唯一的自有 JS——静态、同源、无网络请求，只对 `textarea[name=body]` 做 `setRangeText`。7 个 Markdown 命令（粗体/斜体/删除线/代码/引用/列表/链接）+ 8 个颜文字；CSP 的 `script-src` 增加 `'self'`，断言只对 Turnstile 和 `/assets/compose.js` 开洞。无 JS 时工具栏不工作，但手写 Markdown 和读帖不受影响。
+- **浏览器实测（无头 Edge + CDP，1280×900）**：`compose.js` 加载成功；点「粗体」textarea 变成 `****`、光标停在 2；同一光标再点链接模板得到 `**[文字](https://)**`；`/post/8301` 的 `.post-img` `complete=true`、`naturalWidth=1`（测试用的是 1×1 PNG），图路由真实返回。截图落在 `docs/assets/m-b3-6-compose.png`（工具栏 + 颜文字 + 插入结果）与 `docs/assets/m-b3-6-image.png`（图帖渲染）。
+- **规则变化**：页脚从「先审后放」改成「主题与图片先审，干净纯文本回复自动放行」；主题帖仍全审，图片仍全审，干净回复是唯一的自动口子。`check:local` 的页脚断言同步改口径，条数不变。
+- **已知缺口（都写进「已知代价」）**：驳回/删除后的 R2 对象不立即 GC；WebP/GIF 元数据先原样；干净回复仍可能是词典抓不到的垃圾，靠举报/作者删帖/管理员删；每帖只有 1 张图、没有缩略图和尺寸；公开图缓存 5 分钟，删帖后浏览器可能还留一会儿；2 MB/10 ms 的线上 CPU 余量未在生产 workerd 上单独测。
 
 ## M-B3.5 实测记录（2026-12-04，本地）
 
@@ -180,7 +206,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **D1 次数数得过来**：一次队列视图 = 3 次调用（队列 `batch()` 打包列表+COUNT、统计 `batch()`、最近处理），一次动作 = 1 次 `batch()`（状态迁移 + 回复所在楼的 `reply_count`/`last_reply_at` 结算 + `mod_log` 一行）。Free 档每次调用 50 次的额度用掉 3 次。
 - **老数据不回填**：M-B2 期间提交的 pending 行没有扫过，`flag_level` 留在 0，队列尾部。重扫一遍等于把「别人语境的词表」追加判定到已经人工看过的位置上——人工看过就是看过，这条写进 `0003_flags.sql` 的注释。
 - **`0003_flags.sql` 只能跑一次**：SQLite 没有 `ADD COLUMN IF NOT EXISTS`，重跑报 `duplicate column name`。故意不写幂等版本——幂等分支会把「跑没跑过」这件事藏起来。本地重来直接删 `.wrangler/state`。而 `rm -rf .wrangler` 在 dev 还在跑时报 `Device or resource busy`（cache/d1/kv/r2/observability 那几个 sqlite 被 workerd 占着）并且会把 server 弄死；正确顺序是先杀进程树（`Get-CimInstance Win32_Process -Filter "Name='workerd.exe'"` 看父 PID）再删。
-- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。
+- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。`0005_attachments.sql` 是 `CREATE ... IF NOT EXISTS`，可以重复执行。
 - **实拍**：in-app Browser 走通「口令进 → 队列（重词卡片排在最前、命中词高亮、chip 写着撞了几个词、每条三个动作）→ 处理一条 → 前台出现它 → 退出」。截图没有落盘（`docs/assets/` 里只有 M-B1 那 6 张），所以这一条只是过程记录，不是产物。
 - **M-B3 没做的**：自动过审开关仍未做。举报入口、作者删自己的帖、页脚免责声明已在 M-B3.5 补上。
 
@@ -195,7 +221,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
   2. **回帖能绕开只读板块**：锁只看表单里的 `board`，而那玩意攻击者可写。改成按帖子自己所在的板块判定（`target_board_open` 子查询 keyed off `posts.board_id`），归档区那条 id 900 的负例现在稳定返回 `?e=locked`。
   3. **匿名帖共用一个昵称桶**：留空昵称时哈希的是常量「匿名」，于是全站匿名发帖互相顶额度，第 7 个匿名访客就被第 1 个挡了。现在匿名帖 `nick_hash` 存 NULL，昵称桶只在真的署名时生效。
   4. **最小间隔取错基准**：`ip_last || visitor_last` 取的是「存在」而不是「较新」，换个 cookie 就能绕过 60 秒。改成按字典序取更大者（`created_at` 统一是 `YYYY-MM-DDTHH:mm:ss.SSSZ`，字典序等于时间序）。
-- **Turnstile 脚本没引 = 假绿**：只读套件一开始「没有 script」全过，其实是因为表单根本没引 `api.js`，控件永远渲染不出来。补上脚本标签后，断言口径改成「零自有 JS」：内联 script 必须为 0，外部 script 只允许 `challenges.cloudflare.com/turnstile/v0/api.js`。**「断言通过」不等于「功能存在」**，这类负向断言尤其要人工看一眼页面。
+- **Turnstile 脚本没引 = 假绿**：只读套件一开始「没有 script」全过，其实是因为表单根本没引 `api.js`，控件永远渲染不出来。补上脚本标签后，断言口径改成「零自有 JS」：内联 script 必须为 0，外部 script 只允许 `challenges.cloudflare.com/turnstile/v0/api.js`（M-B3.6 起再加一个本站例外 `/assets/compose.js`）。**「断言通过」不等于「功能存在」**，这类负向断言尤其要人工看一眼页面。
 - **窗口是行不是计数器**：小时桶 6 / 日桶 12 / 待审桶 8 / 昵称桶 6 / 访客桶 10 / 最小间隔 60 秒，每个场景一个 TEST-NET IP（`203.0.113.x`），播种 43 行一条 `INSERT` 搞定，收口用一条 `SELECT`。脚本可反复跑：先按 id 段与 ip_hash 扫掉上一次痕迹。
 - **待审不可见仍然成立**：写进去的 pending 帖子/回复在板块页、主板、RSS、sitemap、帖子页五处出口都不出现；pending 回复不顶 `reply_count` 也不动 `last_reply_at`。
 - **PRG 不回显**：`?e=` 只认固定码表，塞任意串只会拿到那句兜底提示；错误页里不含配置细节（未配置时 503 的 body 不提 `AUTH_SALT` / `PLACEHOLDER`，原因只 `console.warn`）。
@@ -262,7 +288,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 完成（本地，未推）。114 条写入断言 + 15 条负例，修掉蜜罐反向、只读板块绕过、匿名共用昵称桶、最小间隔取错基准四条 |
 | M-B3 | 审核台 `/admin`：待审队列按 flags 排序 + 命中高亮、通过/驳回/删除写进 mod_log、提交时扫词落 flags | 完成（本地，未推）。词库 deny 1119 / priority 2517 / allow 3，匹配器 61 条 + 审核台 115 条断言；写路径仍 2 次 D1，最坏扫描 0.61 ms。举报/删帖/免责在 M-B3.5 补上；自动过审仍未做 |
 | M-B3.5 | 举报入口 + 作者删帖 + 页脚免责：只报已过审内容、同目标/每日上限、审核台三动作、签名 cookie 删自己的帖 | 完成（本地，未推）。125 条断言；反向验证 4 条预期失败；举报/删帖各 2 次 D1，审核台 4 次 |
-| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
+| M-B3.6 | 图片（R2 + 先审 + 2MB + EXIF/PNG 剥离）+ 发帖工具栏/颜文字 + 干净纯文本回帖自动放行 | 完成（本地，未推）。70 条 media 断言，总 628；反向验证 11 + 4 条预期失败；2MB 剥离本机 0.9–1.8 ms，线上 10 ms 待复核 |
+| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
 
@@ -270,23 +297,31 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 
 - SQL 全部 `prepare().bind()`，没有字符串拼接。
 - 进 HTML / XML 的一律过 `esc()`，它是唯一出口：既转义 `& < > " '`，也删掉 C0 控制字符（`char(1)` 进 RSS 会让整份订阅解析失败，实测过）。Markdown 渲染沿用作品集里那个「`html` token 直接转义」的覆盖，用户写的原始 HTML 只会变成可见文字。
-- **校验只在服务端**。前端任何检查都能被 `curl` 绕过，只能算体验，不算边界；页面没有自有 JS，也就没有 `innerHTML` 这类注入落点。
+- **校验只在服务端**。前端任何检查都能被 `curl` 绕过，只能算体验，不算边界。页面只有发帖工具栏这一小段本站静态 JS；它不碰 DOM 注入，只对 `textarea` 做 `setRangeText`。其余页面仍然没有自有 JS，也就没有 `innerHTML` 这类注入落点。
 - 链接最多 2 条，`rel="nofollow ugc noopener"`；只放 `^https?://`（HTML 实体写法在 marked 解完实体后照样被挡）；不许图片、不许 iframe（CSP 也拦着）。
 - CSP `default-src 'none'`，只放开 challenges.cloudflare.com 的脚本与框架；`form-action 'self'`。静态侧写在 `_headers`，函数侧写在 `src/render.ts`，两份保持一致（`_headers` 管不到 Functions）。
-- **写入路径的边界（M-B2 落地版）**：`POST /submit` 只认 POST（其余 405 + `Allow: POST`）；`Content-Type` 不是 urlencoded → 415；体超 256 KB → 413；返回值一律走 303 + 固定错误码表，用户可控文本不进 HTML、也不回显。蜜罐命中当「成功」处理（假回执，不落库），超限是明确拒绝而不是截断放行。CSRF 靠三样：CSP `form-action 'self'`、cookie `SameSite=Lax`（跨站 POST 带不上）、以及签名 cookie 本身只授予「这是我发过的」而不是任何权限；没有再叠一层 `Origin` 校验——它能挡的东西这三样已经挡了。
+- **写入路径的边界（M-B2 / M-B3.6 落地版）**：`POST /submit` 只认 POST（其余 405 + `Allow: POST`）；`Content-Type` 不是 urlencoded / multipart → 415；urlencoded 体超 256 KB 或 multipart 超 4 MB → 413；multipart 单图 >2 MB 或 magic 不对 → `?e=img`；返回值一律走 303 + 固定错误码表，用户可控文本不进 HTML、也不回显。蜜罐命中当「成功」处理（假回执，不落库），超限是明确拒绝而不是截断放行。CSRF 靠三样：CSP `form-action 'self'`、cookie `SameSite=Lax`（跨站 POST 带不上）、以及签名 cookie 本身只授予「这是我发过的」而不是任何权限；没有再叠一层 `Origin` 校验——它能挡的东西这三样已经挡了。
 - **举报路径的边界（M-B3.5 落地版）**：只报 approved 目标（回复还要求楼上 approved），其余一律 404；只吃 urlencoded、32 KB；理由固定枚举；说明/联系方式清洗后落库；`ip_hash` 按 UTC 日滚动、不存原始 IP；同目标当天去重、每来源每日 10 条；举报页 no-store/noindex、零自有 JS；审核台以转义原文展示，不渲染 Markdown。
+- **图片路径的边界（M-B3.6 落地版）**：magic 嗅探决定 MIME，不信浏览器；只收 JPEG/PNG/WebP/GIF，SVG 拒收；单图 ≤2 MB、multipart ≤4 MB；JPEG 剥 APP1/APP2/APP13/COM、PNG 剥 tEXt/zTXt/iTXt/eXIf，WebP/GIF 先原样。R2 key 是随机 UUID + 扩展名，不含原文件名；D1 只存元数据。公开 `/img` 只看目标 `approved`（回复还要求楼上 approved），其余 404；审核 `/admin/image` 只认 `/admin` 会话。两条路由都带 `nosniff`，公开图缓存 5 分钟，审核图 no-store。R2 绑定缺失时图片入口关闭，文字帖照常。
+- **回帖自动放行的边界（M-B3.6）**：只对 `intent=reply`、无图、无 `http(s)://` 链接、词表零命中的内容生效；主题帖、图片、链接、命中词全部 `pending`。自动放行仍走 Turnstile、蜜罐、时间戳、三维度窗口和 IP/访客额度；同一次 batch 结算楼上并写 `mod_log(auto_approve, system, clean_reply)`。没有做「按昵称信任」或「按作者历史信任」——那是另一种后门。
+- **发帖工具栏的边界（M-B3.6）**：`/assets/compose.js` 是唯一自有 JS，静态同源、不发起网络请求，只读 `data-*` 固定片段并调用 `setRangeText`；页面 CSP `script-src 'self' https://challenges.cloudflare.com`，没有内联脚本；断言检查脚本里没有 `innerHTML`/`eval(`/`fetch(`。读帖页不需要它。
 - **作者删帖的边界（M-B3.5 落地版）**：只认 POST、urlencoded、8 KB；身份是 HMAC 签名的 `bbs_vid`，服务端只存 `author_hash`；pending/approved 可删、deleted 幂等、rejected 403；删回复结算楼上；没有/伪造 cookie 一律 403；`mod_log` 记 actor=author、reason=self；CSRF 靠 `SameSite=Lax`（跨站 POST 带不上 cookie），没有再加 Origin 校验。
 - **审核台的边界（M-B3 落地版）**：`ADMIN_KEY` 没配或还是占位值 → `/admin` 全站 503，前台读帖不受影响（原因只 `console.warn`，页面上不写缺了哪个变量）。会话是 `ADMIN_KEY` 签的 HMAC，不含口令也不含 `AUTH_SALT`，`Path=/admin` + `HttpOnly` + `SameSite=Strict` + https 下 `Secure`，8 小时；未登录 401 且不含任何待审字节；动作只吃 urlencoded（>8 KB → 415）并校验 `action`/`kind`/`id` 三个枚举与形状，非法参数退回 `?e=bad`，不进 SQL 也不进 HTML。`mod_log` 记动作和 `ip_hash`，不记原始 IP。审核页一律 `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` + `<meta name="robots">`（`adminHtml()` 统一带，不靠调用方记得传）。
 - **审核台举报动作的边界（M-B3.5）**：与队列动作共用会话、同源检查和枚举校验；`delete_target` 只认举报行里存的 `target_type`/`target_id`，不认表单隐藏字段；只删 pending/approved，删回复结算；目标已删除/驳回时只结案；举报动作把举报理由写进 `mod_log.reason`，从举报删内容写 `from_report`。
-- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（要靠它让作者删自己的帖，这条还没做）。
+- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（作者删自己的帖就靠它）。
 - `AUTH_SALT` 没配就拒绝写入，而不是退化成固定盐。
-- **不做浏览器指纹**。它要发帖页跑采集脚本（放弃零 JS），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——因为先审后放决定了冲击波灌不满站点、只会灌满待审队列和 D1 的 10 万行写/天。
+- **不做浏览器指纹**。它要发帖页跑采集脚本（超出那一段静态工具栏），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——主题/图片/链接先审决定了冲击波灌不满整个站点；干净回复自动放行则靠 Turnstile、窗口和事后的举报/作者删除/管理员删除兜底。
 - UA、`sec-ch-ua`、`Accept-Language` 这类**服务端本来就看得到的头**可以哈希成一个软权重，只用来调低限流阈值，不用于识别身份；不为此加一行 JS。
 
 ## 已知代价 / 没定的事
 
 - `fusion-pixel-12px-mono-zh_hans.woff2` 是 **689 KB**（实测文件大小）。VT323 和 JetBrains Mono 都没有中文字形，中文只能靠它；子集化（按常用字裁）值得做，但会牺牲生僻字，先按原样上线。
-- 先审后放的直接后果是「你没看到 = 论坛是空的」。自动过审开关**没做**：它要先有「这个昵称是我」的可靠身份（访客 cookie 那条链路还没接完），否则等于给任何署名叫某名的人开后门。现在 `settings` 表里留着位置，默认全审。
+- 先审后放的直接后果是「你没看到 = 论坛是空的」。现在只对「无图、无链接、零命中的纯文本/颜文字回复」自动放行；主题帖与图片仍全审。这个规则不依赖身份，代价是词典抓不到的干净垃圾回复会直接上线；靠举报、作者删帖和管理员删除兜底。`settings` 表里还没有自动过审开关——要按昵称/作者信任再开，得先另做身份。
+- 图片：驳回/删除后的 R2 对象不立即删，会占存储；需要时再加一个按 `attachments` 对账的 GC 脚本。WebP/GIF 的 EXIF/文本块先原样；每帖 1 张、没有缩略图/尺寸/多图；公开图缓存 5 分钟，删帖后浏览器可能还留一会儿。
+- 2 MB 图在 Free 档 10 ms CPU 里的余量未在生产 workerd 实测；本机只测了 `strip*` 0.9–1.8 ms，multipart 解析没有单独计。上线后若 1101/超时，先降单图上限或上 Paid。
+- 发帖工具栏是页面唯一的自有 JS；读帖仍无 JS。它依赖 `setRangeText`，老浏览器可能不支持；没有做降级插入（不点按钮也能手写 Markdown）。
+- 颜文字依赖系统符号字体（Segoe UI Symbol / Apple Symbols / Noto Sans Symbols 2）回退；截图里已把带方框的字形换掉，但不同系统仍可能有差异。
+- 干净回复自动放行意味着「词典没命中的广告/骚扰」可以直达前台；这是按你的口径做的取舍，不是漏掉了审核。
 - 审核台是「一个人看队列」的设计：没有角色、没有批量操作、没有撤回。真到需要多人或撤销时再改，现在加等于猜需求。
 - 页脚免责与举报入口已补（M-B3.5）。删帖身份绑定发帖时那枚 cookie：换设备/清 cookie 就删不了；没有做每帖删除密码。待审帖作者能通过 `POST /delete` 收回，但前台看不到它，页面上没有入口。
 - 举报只按 IP 哈希限流，没有绑定访客 cookie；同一人换 IP 仍可再报（每天 10 条/来源）。举报列表只显示最近 20 条，没有分页与批量处理；举报不进词库扫描（理由是枚举，说明是审核员看的原文）。

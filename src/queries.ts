@@ -34,6 +34,7 @@ export interface Message {
   author_hash: string;
   created_at: string;
   body_md: string;
+  image_id: number;
 }
 
 export interface ThreadDetail {
@@ -46,6 +47,7 @@ export interface ThreadDetail {
   body_md: string;
   pinned: boolean;
   slug: string;
+  image_id: number;
   replies: Message[];
   prevId: number;
   nextId: number;
@@ -143,8 +145,11 @@ export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[
 async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value: string | number): Promise<ThreadDetail | null> {
   const head = await db
     .prepare(
-      `SELECT id, board_id, title, author_name, author_hash, created_at, body_md, pinned, slug
-       FROM posts WHERE ${where} AND status = 'approved' LIMIT 1`,
+      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.slug,
+              COALESCE(a.id, 0) AS image_id
+         FROM posts p
+         LEFT JOIN attachments a ON a.target_type = 'post' AND a.target_id = p.id
+        WHERE p.${where} AND p.status = 'approved' LIMIT 1`,
     )
     .bind(value)
     .first<Row>();
@@ -153,8 +158,11 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
 
   const [replyRows, neighbours] = await db.batch<Row>([
     db.prepare(
-      `SELECT id, author_name, author_hash, created_at, body_md
-       FROM replies WHERE post_id = ?1 AND status = 'approved' ORDER BY id ASC LIMIT 200`,
+      `SELECT r.id, r.author_name, r.author_hash, r.created_at, r.body_md,
+              COALESCE(a.id, 0) AS image_id
+         FROM replies r
+         LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
+        WHERE r.post_id = ?1 AND r.status = 'approved' ORDER BY r.id ASC LIMIT 200`,
     ).bind(id),
     db.prepare(
       `SELECT (SELECT id FROM posts WHERE id < ?1 AND status='approved' ORDER BY id DESC LIMIT 1) AS prev,
@@ -168,6 +176,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     author_hash: s(r, 'author_hash'),
     created_at: s(r, 'created_at'),
     body_md: s(r, 'body_md'),
+    image_id: n(r, 'image_id'),
   }));
   const near = neighbours?.results[0] ?? {};
 
@@ -181,6 +190,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     body_md: s(head, 'body_md'),
     pinned: b(head, 'pinned'),
     slug: s(head, 'slug'),
+    image_id: n(head, 'image_id'),
     replies,
     prevId: n(near, 'prev'),
     nextId: n(near, 'next'),

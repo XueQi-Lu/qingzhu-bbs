@@ -30,7 +30,7 @@ function foreignScripts(body) {
   const inline = [...body.matchAll(/<script(?![^>]*\bsrc=)/gi)].map(() => '[inline]');
   const external = [...body.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)]
     .map((m) => m[1])
-    .filter((s) => !/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/.test(s ?? ''));
+    .filter((s) => !/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/.test(s ?? '') && s !== '/assets/compose.js');
   return [...inline, ...external];
 }
 
@@ -38,7 +38,7 @@ function foreignScripts(body) {
 const thread = await get('/post/5');
 console.log('\nGET /post/5（标签 / 实体 / 协议 / 引号探针）');
 check('状态 200', thread.status === 200, String(thread.status));
-check('除了 Turnstile 没有任何 script', foreignScripts(thread.body).length === 0, preview(foreignScripts(thread.body).join(' ')));
+check('除了 Turnstile 与本站工具栏没有 script', foreignScripts(thread.body).length === 0, preview(foreignScripts(thread.body).join(' ')));
 check('没有 onerror 落进标签属性', !/<[a-z]+[^>]*\sonerror=/i.test(thread.body), preview(thread.body.match(/<[^>]{0,80}onerror[^>]{0,40}>/i)?.[0] ?? ''));
 check('没有 javascript: href', !/href="javascript:/i.test(thread.body));
 check('没有 data: href', !/href="data:/i.test(thread.body));

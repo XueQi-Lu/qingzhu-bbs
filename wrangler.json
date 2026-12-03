@@ -9,6 +9,12 @@
       "database_id": "00000000-0000-4000-8000-000000000000"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "BBS_MEDIA",
+      "bucket_name": "bbs-media"
+    }
+  ],
   "vars": {
     "TURNSTILE_SITEKEY": "1x00000000000000000000AA",
     "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA",
