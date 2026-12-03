@@ -8,6 +8,15 @@ export interface Env {
   ADMIN_KEY?: string;
 }
 
+/** Pages Functions 的 context 形状，自己声明而不依赖全局 PagesFunction 类型（M-B0 实测 tsc 过得去）。 */
+export interface Ctx {
+  request: Request;
+  env: Env;
+  next: () => Promise<Response>;
+  waitUntil: (p: Promise<unknown>) => void;
+  params: Record<string, string>;
+}
+
 export interface PostRow {
   id: number;
   board_id: string;

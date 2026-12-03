@@ -150,6 +150,7 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
+/* 状态色：前台只出 approved，这几档给 M-B3 的后台待审队列用。 */
 .st-pending {
   color: var(--faint);
 }
@@ -162,19 +163,6 @@ code {
 .st-deleted {
   color: var(--dim);
   text-decoration: line-through;
-}
-
-ul.probe {
-  list-style: none;
-  margin: 1.4rem 0 3rem;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-
-ul.probe li {
-  border-bottom: 1px solid var(--line);
-  padding: 0.5rem 0;
-  font-size: 0.85rem;
 }
 
 .foot {
@@ -194,4 +182,228 @@ ul.probe li {
   body {
     font-size: 14px;
   }
+
+  .row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .row .meta {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- 列表 ---- */
+
+h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 1.5rem;
+  letter-spacing: 0.05em;
+  margin: 2.2rem 0 0.4rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0 0 2.5rem;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.4rem 0.9rem;
+  align-items: baseline;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.row .t {
+  color: var(--paper);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.row .t:hover {
+  text-decoration: underline;
+}
+
+.row.board .t {
+  font-family: var(--display);
+  font-size: 1.55rem;
+  line-height: 1.1;
+}
+
+.meta {
+  color: var(--dim);
+  font-size: 0.78rem;
+}
+
+.reply {
+  color: var(--dim);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pager {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  font-size: 0.8rem;
+  margin: 1.2rem 0;
+}
+
+.pager .off {
+  color: var(--faint);
+}
+
+.pager .now {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 帖子 ---- */
+
+.crumb {
+  margin: 1.6rem 0 0;
+  font-size: 0.78rem;
+  color: var(--dim);
+}
+
+.crumb a {
+  color: var(--dim);
+}
+
+.crumb a:hover {
+  color: var(--paper);
+}
+
+.post {
+  border: 1px solid var(--line);
+  background: var(--ash);
+  padding: 1rem 1.15rem;
+  margin-top: 1.1rem;
+}
+
+.replies {
+  list-style: none;
+  margin: 1.8rem 0 0;
+  padding: 0;
+}
+
+.reply-item {
+  border-top: 1px solid var(--line);
+  padding: 0.85rem 0;
+}
+
+.reply-item .head {
+  font-size: 0.78rem;
+  color: var(--dim);
+  margin-bottom: 0.3rem;
+}
+
+.neighbour {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 1.8rem 0 0;
+  font-size: 0.8rem;
+}
+
+.closed {
+  margin: 1.8rem 0 2.5rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px dashed var(--faint);
+  color: var(--faint);
+  font-size: 0.78rem;
+}
+
+/* ---- 正文（Markdown 渲染结果）---- */
+
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md table,
+.md pre {
+  margin: 0.65em 0;
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.4rem;
+}
+
+.md h2,
+.md h3,
+.md h4 {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  margin: 1.3em 0 0.35em;
+}
+
+.md h2 {
+  font-size: 1.5rem;
+}
+
+.md h3,
+.md h4 {
+  font-size: 1.2rem;
+}
+
+.md blockquote {
+  border-left: 2px solid var(--faint);
+  padding-left: 0.85em;
+  color: var(--dim);
+}
+
+.md pre {
+  background: var(--smoke);
+  border: 1px solid var(--line);
+  padding: 0.7rem 0.8rem;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.md pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.md th,
+.md td {
+  border: 1px solid var(--line);
+  padding: 0.2rem 0.5rem;
+  text-align: left;
+}
+
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.4em 0;
+}
+
+.md img {
+  max-width: 100%;
 }

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS posts (
   id           INTEGER PRIMARY KEY,   -- 楼号，直接进 URL：/post/123
   board_id     TEXT NOT NULL,
   title        TEXT NOT NULL,
+  slug         TEXT UNIQUE,           -- 只有从作品集 /log 搬进来的文章带 slug，用来保住原地址；论坛帖必须是 NULL——列上有 UNIQUE，多个 '' 会互撞（本地实测）
   body_md      TEXT NOT NULL,
   author_name  TEXT NOT NULL,         -- 昵称，仅展示用，不是身份
   author_hash  TEXT,                  -- sha256(AUTH_SALT || 匿名 cookie)，用于「删自己的贴」；明文 cookie 不落库

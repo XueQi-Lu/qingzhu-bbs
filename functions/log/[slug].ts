@@ -1,0 +1,26 @@
+import type { Ctx } from '../../src/env';
+import { threadHtml } from '../../src/pages';
+import { getBoard, threadBySlug } from '../../src/queries';
+import { html, methodNotAllowed, notFound, page } from '../../src/render';
+
+const SLUG = /^[a-z0-9_-]{1,80}$/;
+
+/** 从作品集 /log 搬进来的文章保留原地址形状：/log/<slug>，这样 301 指过来不会变样。 */
+export const onRequest = async ({ env, params, request }: Ctx): Promise<Response> => {
+  const slug = params.slug ?? '';
+  if (request.method !== 'GET') return methodNotAllowed(`/log/${slug}`);
+  if (!SLUG.test(slug)) return notFound(`/log/${slug}`);
+
+  const thread = await threadBySlug(env.BBS_DB, slug);
+  if (!thread) return notFound(`/log/${slug}`);
+
+  const board = await getBoard(env.BBS_DB, thread.board_id);
+  return html(
+    page({
+      title: `${thread.title} · 神雷 BBS`,
+      description: thread.title,
+      path: `/log/${slug}`,
+      body: threadHtml({ thread, board: board ?? undefined }),
+    }),
+  );
+};

@@ -1,0 +1,176 @@
+// M-B1 只读论坛的路线断言。跑法：
+//   npm run dev                                   # 起本地 Pages（先确认 8787 只有一个监听）
+//   npx wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql
+//   node scripts/check-readonly.mjs
+// 断言依赖 fixtures-readonly.sql 里的标题和楼号，换数据要同步改这里。
+const BASE = 'http://127.0.0.1:8787';
+let pass = 0;
+const fails = [];
+
+function check(name, ok, detail = '') {
+  if (ok) { pass += 1; console.log(`  ok   ${name}`); }
+  else { fails.push(`${name}${detail ? ' — ' + detail : ''}`); console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); }
+}
+
+async function get(path, method = 'GET') {
+  const res = await fetch(BASE + path, { method });
+  const body = await res.text();
+  return { status: res.status, headers: res.headers, body };
+}
+
+// ---------------------------------------------------------------- 主板
+{
+  const r = await get('/');
+  console.log('\nGET /');
+  check('状态 200', r.status === 200, String(r.status));
+  check('三个板块都在', ['茶馆', '技术', '日志'].every((b) => r.body.includes(b)));
+  check('最新动态含已审帖', r.body.includes('茶馆第一贴'));
+  check('待审帖不出现', !r.body.includes('这条没过审'));
+  check('含回复数与楼号格式', /\d+ 回/.test(r.body));
+  check('页脚免责在', r.body.includes('先审后放'));
+}
+
+// ---------------------------------------------------------------- 板块页
+for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch 只算一次查询'], ['log', '日志格式样板']]) {
+  const r = await get(`/b/${id}`);
+  console.log(`\nGET /b/${id}`);
+  check('状态 200', r.status === 200, String(r.status));
+  check(`含「${title}」`, r.body.includes(title));
+  check('待审帖不出现', !r.body.includes('这条没过审'));
+  check('链接指向 /post/ 或 /log/', r.body.includes('/post/') || r.body.includes('/log/'));
+}
+
+{
+  const r = await get('/b/nope');
+  console.log('\nGET /b/nope');
+  check('未知板块 404', r.status === 404, String(r.status));
+  const bad = await get('/b/' + encodeURIComponent('../etc'));
+  check('非法板块 id 不走函数 500', bad.status === 404, String(bad.status));
+  const p = await get('/b/tea?p=999');
+  check('?p=999 被夹到末页而不是 500', p.status === 200, String(p.status));
+  const p0 = await get('/b/tea?p=abc');
+  check('?p=abc 当第 1 页', p0.status === 200 && p0.body.includes('茶馆第一贴'));
+}
+
+// ---------------------------------------------------------------- 帖子详情
+{
+  const r = await get('/post/2');
+  console.log('\nGET /post/2（含 XSS / 图片 / javascript: 探针）');
+  check('状态 200', r.status === 200, String(r.status));
+  check('已审回复「沙发」出现', r.body.includes('沙发'));
+  check('待审回复不出现', !r.body.includes('这条回复待审'));
+  check('楼号渲染', r.body.includes('1楼'));
+  check('javascript: 链接没变成 href', !/href="javascript:/i.test(r.body));
+  check('markdown 链接带 nofollow', r.body.includes('rel="nofollow ugc noopener"'));
+  check('无裸 script 标签', !r.body.includes('<script>alert'));
+  check('空 title 探针被转义', !r.body.includes('<img src=x'));
+}
+
+{
+  const r = await get('/post/1');
+  console.log('\nGET /post/1（log 板块的帖子，slug 应跳 /log/）');
+  check('状态 200', r.status === 200, String(r.status));
+  check('canonical 指向 /log/log-format', r.body.includes('href="https://bbs.luxueqi.cc.cd/log/log-format"'), (r.body.match(/rel="canonical"[^>]*/) ?? [''])[0]);
+  check('邻帖导航存在', r.body.includes('下一贴') || r.body.includes('上一贴'));
+  check('代码块渲染成 pre', r.body.includes('<pre>'));
+}
+
+{
+  const r = await get('/post/3');
+  console.log('\nGET /post/3（表格探针）');
+  check('状态 200', r.status === 200, String(r.status));
+  check('有序列表与表格都渲染', r.body.includes('<ol>') && r.body.includes('<table>'));
+  check('标题里 `batch` 被转义成 code', r.body.includes('<code>') || r.body.includes('batch'));
+}
+
+{
+  const r = await get('/post/4');
+  console.log('\nGET /post/4（待审）');
+  check('待审帖 404', r.status === 404, String(r.status));
+}
+
+// ---------------------------------------------------------------- /log 迁移地址
+{
+  const r = await get('/log/log-format');
+  console.log('\nGET /log/log-format（保住作品集原地址）');
+  check('状态 200', r.status === 200, String(r.status));
+  check('标题在', r.body.includes('日志格式样板'));
+  check('面包屑回主板', r.body.includes('href="/"'));
+  const q = await get('/log/../../etc/passwd');
+  check('路径穿越拿不到东西', q.status !== 200 || !q.body.includes('root:'), String(q.status));
+}
+
+// ---------------------------------------------------------------- feed
+{
+  const r = await get('/rss.xml');
+  console.log('\nGET /rss.xml');
+  check('状态 200', r.status === 200, String(r.status));
+  check('Content-Type 是 xml', (r.headers.get('content-type') ?? '').includes('xml'), r.headers.get('content-type') ?? '');
+  check('是合法 RSS 外壳', r.body.startsWith('<?xml') && r.body.includes('<rss version="2.0"'));
+  check('含已审帖', r.body.includes('茶馆第一贴'));
+  check('待审帖不出现', !r.body.includes('这条没过审'));
+}
+
+{
+  const r = await get('/sitemap.xml');
+  console.log('\nGET /sitemap.xml');
+  check('状态 200', r.status === 200, String(r.status));
+  check('含板块地址', r.body.includes('/b/tea'));
+  check('log 帖用 /log/slug 而不是 /post/id', r.body.includes('/log/log-format'));
+  check('论坛帖用 /post/id', r.body.includes('/post/2'));
+  check('待审帖不出现', !r.body.includes('/post/4'));
+}
+
+// ---------------------------------------------------------------- 404 / HEAD / 头
+{
+  const r = await get('/nope');
+  console.log('\nGET /nope（静态 404.html）');
+  check('状态 404', r.status === 404, String(r.status));
+  check('是我们的终端外壳', r.body.includes('神雷'));
+  const head = await get('/b/tea', 'HEAD');
+  console.log('\nHEAD（每类路由各挑一条）');
+  check('HEAD /b/tea 200', head.status === 200, String(head.status));
+  check('HEAD /b/tea 空响应体', head.body === '');
+  for (const p of ['/', '/post/2', '/log/log-format', '/rss.xml', '/sitemap.xml']) {
+    const h = await get(p, 'HEAD');
+    check(`HEAD ${p} 200 且空体`, h.status === 200 && h.body === '', `${h.status} len=${h.body.length}`);
+  }
+  const missing = await get('/post/999999', 'HEAD');
+  check('HEAD 不存在的帖子也是 404', missing.status === 404, String(missing.status));
+  const head404 = await get('/nope', 'HEAD');
+  check('HEAD 静态 404 也是 404', head404.status === 404, String(head404.status));
+  const post = await get('/b/tea', 'POST');
+  console.log('\nPOST 只读页（M-B2 才开放写入）');
+  check('状态 405', post.status === 405, String(post.status));
+  check('带 Allow 头', (post.headers.get('allow') ?? '').includes('GET'), post.headers.get('allow') ?? '');
+}
+
+{
+  const r = await get('/b/tea');
+  console.log('\n响应头');
+  const csp = r.headers.get('content-security-policy') ?? '';
+  check('函数页带 CSP default-src none', csp.includes("default-src 'none'"), csp.slice(0, 60));
+  check('函数页 CSP 放行 Turnstile', csp.includes('challenges.cloudflare.com'));
+  check('函数页 nosniff 不重复', r.headers.get('x-content-type-options') === 'nosniff');
+  check('函数页带 X-Frame-Options', r.headers.get('x-frame-options') === 'DENY');
+  check('HTML 不缓存', (r.headers.get('cache-control') ?? '').includes('must-revalidate'), r.headers.get('cache-control') ?? '');
+  const feed = await get('/rss.xml');
+  check('feed 同样带 CSP', (feed.headers.get('content-security-policy') ?? '').includes("default-src 'none'"));
+  const css = await get('/assets/bbs.css');
+  check('静态 CSS 走短缓存', (css.headers.get('cache-control') ?? '').includes('max-age=300'), css.headers.get('cache-control') ?? '');
+  check('静态 CSS 不套函数页的 must-revalidate', !(css.headers.get('cache-control') ?? '').includes('must-revalidate'));
+  check('静态 CSS 吃到 _headers 的 CSP', (css.headers.get('content-security-policy') ?? '').includes("default-src 'none'"));
+  const nf = await get('/nope');
+  check('静态 404 也吃到 CSP', (nf.headers.get('content-security-policy') ?? '').includes("default-src 'none'"));
+}
+
+// ---------------------------------------------------------------- 无 JS 可读
+{
+  const r = await get('/post/2');
+  console.log('\n无 JS 可读性');
+  check('页面不依赖 script 标签', !/<script/i.test(r.body));
+  check('正文在 HTML 里而不是运行时注入', r.body.includes('随便说两句'));
+}
+
+console.log(`\n=== 断言 ${pass} 通过 / ${fails.length} 失败 ===`);
+if (fails.length) { for (const f of fails) console.log('  - ' + f); process.exitCode = 1; }

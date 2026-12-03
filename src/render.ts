@@ -37,7 +37,7 @@ ${description ? `<meta name="description" content="${esc(description)}">` : ''}
 <header class="top">
   <div class="shell top-inner">
     <a class="brand" href="/"><span class="glyph">神雷</span>BBS</a>
-    <nav class="nav"><a href="/">主板</a><a href="/log">日志</a><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
+    <nav class="nav"><a href="/">主板</a><a href="/b/log">日志</a><a href="/rss.xml">订阅</a><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
   </div>
 </header>
 <main class="shell">
@@ -51,13 +51,79 @@ ${body}
 `;
 }
 
-export function html(body: string, status = 200): Response {
+/**
+ * 安全头必须在这里自己带：本地实测 `public/_headers` 只作用于静态资源，
+ * Functions 生成的响应一条都拿不到（CSP 缺失就是这么测出来的）。
+ * 静态侧仍留在 _headers，两边内容保持一致。
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': [
+    "default-src 'none'",
+    'script-src https://challenges.cloudflare.com',
+    'frame-src https://challenges.cloudflare.com',
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    'upgrade-insecure-requests',
+  ].join('; '),
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), storage-access=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'X-Frame-Options': 'DENY',
+};
+
+export function html(body: string, status = 200, extra: HeadersInit = {}): Response {
   return new Response(body, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=0, must-revalidate',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
+      ...extra,
     },
   });
+}
+
+export function xml(body: string, type: 'rss' | 'sitemap'): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': type === 'rss' ? 'application/rss+xml; charset=utf-8' : 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=600',
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
+/** 只读页遇到 GET/HEAD 以外的方法。HEAD 已在 _middleware 里换成 GET，所以放行条件是 GET。 */
+export function methodNotAllowed(path: string): Response {
+  return html(
+    page({
+      title: '405 · 只读',
+      path,
+      body: `<h1>405</h1>
+<p class="dim">这里只接受 GET，另有用途的地址会在 M-B2 开放 POST。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    405,
+    { Allow: 'GET, HEAD' },
+  );
+}
+
+export function notFound(path: string): Response {
+  return html(
+    page({
+      title: '404 · 没这地方',
+      path,
+      body: `<h1>404</h1>
+<p class="dim">${esc(path)} 不存在，或者还没过审。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    404,
+  );
 }

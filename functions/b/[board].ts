@@ -1,0 +1,26 @@
+import type { Ctx } from '../../src/env';
+import { boardHtml } from '../../src/pages';
+import { getBoard, listThreads } from '../../src/queries';
+import { html, methodNotAllowed, notFound, page } from '../../src/render';
+
+const BOARD = /^[a-z0-9_-]{1,24}$/;
+
+export const onRequest = async ({ env, params, request }: Ctx): Promise<Response> => {
+  if (request.method !== 'GET') return methodNotAllowed(`/b/${params.board ?? ''}`);
+  const boardId = params.board ?? '';
+  if (!BOARD.test(boardId)) return notFound(`/b/${boardId}`);
+
+  const board = await getBoard(env.BBS_DB, boardId);
+  if (!board) return notFound(`/b/${boardId}`);
+
+  const url = new URL(request.url);
+  const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'));
+  return html(
+    page({
+      title: `${board.name} · 神雷 BBS`,
+      description: board.tagline,
+      path: `/b/${board.id}`,
+      body: boardHtml(board, data),
+    }),
+  );
+};
