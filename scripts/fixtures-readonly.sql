@@ -34,7 +34,7 @@ const a = 1
  (10,'tea','茶馆最新冷帖',NULL,'最新但没有回复，用来看最新排序。','新岛民','seed','approved','2026-12-04T02:00:00.000Z','2026-12-04T02:00:00.000Z',0,NULL,0,0),
  (11,'tea','茶馆置顶帖',NULL,'置顶帖在两种排序里都应排在最前。','站务','seed','approved','2026-12-01T08:00:00.000Z','2026-12-01T08:00:00.000Z',0,'2026-12-01T08:00:00.000Z',1,0),
  (12,'log','日志第二篇',NULL,'用来验证 log 区内部的上一贴/下一贴。','Lu Xueqi','seed','approved','2026-12-03T10:00:00.000Z','2026-12-03T10:00:00.000Z',0,'2026-12-03T10:00:00.000Z',0,0),
- (13,'tech','技术第二贴',NULL,'用来验证技术区的下一贴不会跳到茶馆。','雪琪','seed','approved','2026-12-03T12:00:00.000Z','2026-12-03T12:00:00.000Z',0,'2026-12-03T12:00:00.000Z',0,0)
+ (13,'tech','武艺第二贴',NULL,'用来验证武艺区的下一贴不会跳到茶馆。','雪琪','seed','approved','2026-12-03T12:00:00.000Z','2026-12-03T12:00:00.000Z',0,'2026-12-03T12:00:00.000Z',0,0)
 ON CONFLICT (id) DO UPDATE SET
   board_id = excluded.board_id, title = excluded.title, slug = excluded.slug, body_md = excluded.body_md,
   author_name = excluded.author_name, ip_hash = excluded.ip_hash, status = excluded.status,

@@ -23,8 +23,10 @@ async function get(path, method = 'GET') {
   const r = await get('/');
   console.log('\nGET /');
   check('状态 200', r.status === 200, String(r.status));
-  check('三个板块都在', ['茶馆', '技术', '日志'].every((b) => r.body.includes(b)));
+  check('板块都在（茶馆/武艺/日志/心法）', ['茶馆', '武艺', '日志', '心法'].every((b) => r.body.includes(b)));
   check('最新动态含已审帖', r.body.includes('茶馆第一贴'));
+  const nav = (r.body.match(/<nav class="nav">[\s\S]*?<\/nav>/) ?? [''])[0];
+  check('顶部只留回草阁，去掉主板/日志/订阅', nav.includes('回草阁') && !nav.includes('>主板<') && !nav.includes('>日志<') && !nav.includes('>订阅<'), nav);
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('主题与图片先审'));
@@ -40,6 +42,15 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check(`含「${title}」`, r.body.includes(title));
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('链接指向 /post/ 或 /log/', r.body.includes('/post/') || r.body.includes('/log/'));
+}
+
+{
+  const r = await get('/b/xinfa');
+  console.log('\nGET /b/xinfa（新板块）');
+  check('状态 200', r.status === 200, String(r.status));
+  check('心法公告在', r.body.includes('本区公告') && r.body.includes('慢功夫'));
+  check('空板块说明', r.body.includes('这个板块还没有内容'));
+  check('心法页有最热/最新', r.body.includes('?sort=hot') && r.body.includes('>最新</a>'));
 }
 
 {
@@ -108,7 +119,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check('状态 200', r.status === 200, String(r.status));
   check('有序列表与表格都渲染', r.body.includes('<ol>') && r.body.includes('<table>'));
   check('标题里 `batch` 被转义成 code', r.body.includes('<code>') || r.body.includes('batch'));
-  check('技术区的下一贴不跳到茶馆', r.body.includes('下一贴 #13') && !r.body.includes('下一贴 #5'));
+  check('武艺区的下一贴不跳到茶馆', r.body.includes('下一贴 #13') && !r.body.includes('下一贴 #5'));
 }
 
 {

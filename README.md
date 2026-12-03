@@ -6,7 +6,7 @@
 ## 规则怎么定的
 
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。上一贴/下一贴只在本板块内，不跨区。
-- **分区**：每块板块有「最热 / 最新」两种排序（`?sort=hot|new`，默认最新）；置顶在两种排序里都排最前，精华只做标记。
+- **分区**：每块板块有「最热 / 最新」两种排序（`?sort=hot|new`，默认最新）；置顶在两种排序里都排最前，精华只做标记。板块是茶馆、武艺（ID 仍是 `tech`）、心法、日志；本地写入 fixture 还有归档区（只读测试）。顶部导航只留「← 回草阁」。
 - **公告**：每块板块一段纯文本公告，显示在板块页顶部；管理员在 `/admin` 编辑，留空即撤下。
 - **置顶/精华**：帖子有 `pinned` / `featured` 两个标记；管理员在审核台切换，公开列表和帖子页显示 ▲ / ★ 徽标。
 - **全匿名，系统分配别名**。没有昵称输入：显示名由发帖时服务端下发的那枚签名 cookie（`bbs_vid`）决定，系统从中分配一个武侠风别名（如「横笛行者」「空山刀客」），同一浏览器稳定、换 cookie 就换人。别名只是签名档，不是身份；能证明「这条是我发的」的仍只有那枚 cookie，用途限于删自己的贴。
@@ -77,11 +77,12 @@ functions/        Pages Functions（文件即路由）；只有动态页
   sitemap.xml.ts  板块 + 已审帖
 migrations/       D1 的 SQL，按序号应用
   0001_init.sql   boards / posts / replies / reports / mod_log / settings + 12 个索引
-  0002_boards.sql 茶馆 / 技术 / 日志 三个板块
+  0002_boards.sql 初始板块（0007 改名武艺并加心法）
   0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
   0004_reports.sql  reports 补 detail / ip_hash + 去重与每日上限索引
   0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
   0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
+  0007_boards_rebrand.sql  tech 显示名改武艺、新增心法、日志 ord 顺延
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -132,7 +133,7 @@ wrangler.json     本地 dev 的 D1 + R2 绑定；线上 D1/R2 绑定在 Cloudfl
 
 ```bash
 npm install
-npm run db:reset:local               # 清 .wrangler/state、建 0001–0006 表、灌三个板块
+npm run db:reset:local               # 清 .wrangler/state、建 0001–0007 表、灌初始板块
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -148,7 +149,7 @@ npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具
 ```
 
 `--local` 的 D1 和 R2 都落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。生产上要先 `wrangler r2 bucket create bbs-media`，再在 Pages 项目里把 `BBS_MEDIA` 绑到这个桶。
-`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那六条。
+`db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那七条。
 **一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
 起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，五个 check 脚本都吃这个变量（本轮实测跑在 8793）。
 审核台的本地口令是 `wrangler.json` 里的占位值 `local-only-admin-key-not-a-real-secret`，**线上必须在 Cloudflare 后台配一条真的强随机 `ADMIN_KEY`**（本机不代配、也不经对话）。没配、或还是占位值时 `/admin` 整站返回 503 并说明原因，前台读帖不受影响；缺 `AUTH_SALT` 同样关（登录失败要按 `ip_hash` 计窗口，没盐就只能记裸 IP 的无盐哈希，那不如不记）。
@@ -163,6 +164,17 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.11 板块调整：武艺、心法、导航精简（2026-12-04，本地）
+
+- **技术 → 武艺**：`0007` 只改 `tech` 的显示名 / tagline / notice，ID 和 `/b/tech` 的 URL 不动；fixture 里「技术第二贴」同步改成「武艺第二贴」。
+- **心法**：新增 `xinfa`（ord 3），排在武艺下面，日志 ord 顺延到 4；tagline「内功、心性、长线积累」，公告独立；新板块空列表显示「这个板块还没有内容」。
+- **顶部导航精简**：去掉 `主板 / 日志 / 订阅`，只留「← 回草阁」；回主板走品牌块，订阅走首页「订阅 RSS」，日志走首页的板块列表。
+- **0007 可重复执行**（UPDATE + INSERT ... ON CONFLICT）；`db:reset:local` 现在跑 0001–0007。
+- **断言**：`check:local` **97 / 0**、`check:injection` 41、`check:write` 132、`check:lexicon` 61、`check:admin` 131、`check:reports` 125、`check:media` 76，合计 **663 条**；`tsc` 干净；词库 42 文件 0 命中。
+- **实测（866×900）**：首页板块顺序茶馆 / 武艺 / 心法 / 日志（本地 fixture 另有归档区），导航只剩回草阁；心法页公告与空列表；武艺页公告与两帖（D1、武艺第二贴）。截图：[home-866](docs/assets/m-b3-11-home-866.png)、[xinfa-866](docs/assets/m-b3-11-xinfa-866.png)、[wuyi-866](docs/assets/m-b3-11-wuyi-866.png)。
+- **踩坑**：本机上一次的 workerd 还占着 `.wrangler/state/v3/r2` 的 sqlite-shm/wal，`db:reset:local` 的 `rm -rf` 报 `Device or resource busy`、迁移没跑；按 PID 杀掉残留 workerd 后清掉 `.wrangler` 再重置。不是站点问题，是本地进程没退干净。
+- **已知**：`/b/tech` 的 ID 保持不改；心法目前没有初始帖；订阅 / 日志入口移到首页对应位置。
 
 ## M-B3.10 副标题收口（2026-12-04，本地）
 
@@ -250,7 +262,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **D1 次数数得过来**：一次队列视图 = 3 次调用（队列 `batch()` 打包列表+COUNT、统计 `batch()`、最近处理），一次动作 = 1 次 `batch()`（状态迁移 + 回复所在楼的 `reply_count`/`last_reply_at` 结算 + `mod_log` 一行）。Free 档每次调用 50 次的额度用掉 3 次。
 - **老数据不回填**：M-B2 期间提交的 pending 行没有扫过，`flag_level` 留在 0，队列尾部。重扫一遍等于把「别人语境的词表」追加判定到已经人工看过的位置上——人工看过就是看过，这条写进 `0003_flags.sql` 的注释。
 - **`0003_flags.sql` 只能跑一次**：SQLite 没有 `ADD COLUMN IF NOT EXISTS`，重跑报 `duplicate column name`。故意不写幂等版本——幂等分支会把「跑没跑过」这件事藏起来。本地重来直接删 `.wrangler/state`。而 `rm -rf .wrangler` 在 dev 还在跑时报 `Device or resource busy`（cache/d1/kv/r2/observability 那几个 sqlite 被 workerd 占着）并且会把 server 弄死；正确顺序是先杀进程树（`Get-CimInstance Win32_Process -Filter "Name='workerd.exe'"` 看父 PID）再删。
-- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。`0005_attachments.sql` 是 `CREATE ... IF NOT EXISTS`，可以重复执行；`0006_board_notice_flags.sql` 是两条 `ADD COLUMN`，同样只能跑一次。
+- **`0004_reports.sql` 同样只能跑一次**：两条 `ALTER TABLE reports ADD COLUMN`。已有的本地库要么 `db:reset:local`，要么单独执行这一个文件；不要在 0003 已应用的库上重跑整串 `db:migrate:local`。`0005_attachments.sql` 是 `CREATE ... IF NOT EXISTS`，可以重复执行；`0006_board_notice_flags.sql` 是两条 `ADD COLUMN`，同样只能跑一次；`0007_boards_rebrand.sql` 是 UPDATE + INSERT ... ON CONFLICT，可以重复执行。
 - **实拍**：in-app Browser 走通「口令进 → 队列（重词卡片排在最前、命中词高亮、chip 写着撞了几个词、每条三个动作）→ 处理一条 → 前台出现它 → 退出」。截图没有落盘（`docs/assets/` 里只有 M-B1 那 6 张），所以这一条只是过程记录，不是产物。
 - **M-B3 没做的**：自动过审开关仍未做。举报入口、作者删自己的帖、页脚免责声明已在 M-B3.5 补上。
 
@@ -337,6 +349,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.8 | 修正：Markdown 内容折叠命令 + 去昵称/武侠别名 + 二进制铺满 + 下一贴不出窗口 | 完成（本地，未推）。总 633；check:write 132 / media 76；866 宽实测；三张截图 |
 | M-B3.9 | 分区：最热/最新、公告栏、置顶/精华与审核台管理、上一贴/下一贴只在本区 | 完成（本地，未推）。总 658；check:local 92 / admin 131；866 两张截图 |
 | M-B3.10 | 收掉装饰性副标题，窗口/页头标题改为说明类 | 完成（本地，未推）。总 658；check:local 92 / 首页+热榜+技术区 866 三张 |
+| M-B3.11 | 板块调整：技术→武艺、新开心法、顶部导航只留回草阁 | 完成（本地，未推）。总 663；check:local 97；三张 866 截图 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
