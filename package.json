@@ -15,7 +15,8 @@
     "db:fixture:write": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-write.sql",
     "check:local": "node scripts/check-readonly.mjs",
     "check:injection": "node scripts/check-injection.mjs",
-    "check:write": "node scripts/check-write.mjs"
+    "check:write": "node scripts/check-write.mjs",
+    "lexicon:import": "node scripts/import-lexicon.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

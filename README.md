@@ -8,6 +8,7 @@
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。
 - **署名默认可空**。留空就显示「匿名」（A岛那个路子）：昵称从来不是身份，只是签名档；能证明「这条是我发的」的只有发帖时服务端下发的那枚签名 cookie，用途限于删自己的贴。既然署名不承担防刷，就没必要强制它。
 - **先审后放**：任何写入落库时都是 `pending`，前台查询只取 `approved`。你在 `/admin` 里点通过，内容才出现。
+- **审核走三桶字库**：`deny`（色情/暴恐/涉枪涉爆）、`priority`（政治/反动/民生/贪腐/疫情/广告/其他）、`allow`（我们自己的减除表）。**命中只排队、不等于判完**，政治类一律不因词表判负；词库细节见下面的「审核词库从哪来」。
 - **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 昵称 / 签名 cookie 三维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
 - `/log` 从作品集搬进来，作为你自己的板块；作品集那边留 301。
 
@@ -71,6 +72,7 @@ src/
   env.ts          Env / Ctx / 行类型
 scripts/
   import-logs.mjs           读作品集 content/posts/*.md 生成 0003_import_logs.sql
+  import-lexicon.mjs        钉死上游 commit，把敏感词表裁成 lexicon/ 的三桶字表
   fixtures-readonly.sql     本地验收用的演示数据（不要往远端库上跑）
   fixtures-injection.sql    注入探针数据：控制字符、实体、协议、引号、CRLF、怪 slug
   fixtures-write.sql        只读板块 + 一条归档帖，用来证明回帖锁看的是板块而不是表单字段
@@ -83,6 +85,11 @@ public/
   fonts/          VT323 / JetBrains Mono / Fusion Pixel 12px（中文像素回退）+ OFL 许可证
   404.html        静态 404
   _headers        静态资源的 CSP 与缓存策略（Functions 的响应吃不到，见实测）
+lexicon/          审核词库（M-B3 用），由 import-lexicon.mjs 生成
+  deny.txt        1119 条：色情 / 暴恐 / 涉枪涉爆
+  priority.txt    2519 条：政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他——只排序，不判负
+  allow.txt       我们自己的减除表（手写，生成时不覆盖）
+  LICENSE.upstream.txt  上游 MIT 原文，随产物一起留着
 wrangler.json     只为本地 dev 存在；线上绑定在 Cloudflare 后台配
 ```
 
@@ -171,6 +178,18 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **一条真缺陷**：C0 控制字符能一路走进 RSS。`esc()` 原来只管 `& < > " '`，`char(1)` 原样输出，`System.Xml` 报「无效字符」——**一条帖子就能让整份订阅废掉**。修法是在唯一出口 `esc()` 里删 C0（留 `\t\n\r`）；Markdown 侧因为 marked 自己只处理 `& < >`，所以在进解析器之前 `stripC0(src)`。修后 RSS 与 sitemap 严格解析都过。M-B2 的写入口还要再挡一层（标题里的换行与空白折叠），出口清理只是给老数据兜底。
 - **一条假警报，值得记**：先前用 `[xml](Get-Content -Raw $f)` 校验，UTF-8 文件被 Windows PowerShell 5.1 按 cp936 读，中文字节吞掉后面的 `<`，报「开始标记 title 与结束标记 item 不匹配」。改用 `XmlDocument.Load()`（按 XML 声明里的 encoding 自己解码）就干净了。**和 curl 那个坑同源：这台机器上凡是过 shell 文本通道的中文都不可信，要么让 node 直接读写文件，要么显式指定解码。**
 
+## 审核词库从哪来（2026-12-04，本地实测）
+
+上游是 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)，**MIT**，钉在 commit `68a595f`（`main`，提交时间 2026-11-07T08:04:32Z，抓取于 2026-12-04；4425 star，仓库 578 KB）。格式就是 UTF-8 一行一词，README 自己建议 DFA / Trie 匹配。产物由 `node scripts/import-lexicon.mjs` 生成（要 `gh` CLI：本机 node 的 fetch 不走代理，gh 走），上游 MIT 原文留在 `lexicon/LICENSE.upstream.txt`。
+
+- **只吃 13 张分类小表**（并集去重 3775 条），落定 **deny 1119 / priority 2519**。大表一律不吃，理由都是实测的：零时-Tencent 去重 41789 条里有 **465 个单字**、1069 条带空格或通配，还有「边防」这种常用词；网易前端 7746 条里 43 个单字；非法网址 14594 条全是域名 URL——链接规则已经管这块；GFW补充 6171 条。**微信输入法内置词库 26.11.7** 去重 13363 条、简繁成对、是最新的一手，但与我们这 13 表只重合 **86 条**，以后要扩覆盖就从它补，不要拿零时补。
+- **分桶**：deny = 色情 / 暴恐 / 涉枪涉爆（个人站上没有正当出现场景）；priority = 政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他。**政治类一律不判负**——先审后放已经兜住风险，命中只代表「我先看一眼」，不代表「这条不能发」；这条线不该由一张别人的词表替站点决定。
+- **噪声规则**（每一项挡掉多少，脚本会打成表格）：单字丢、含空格/通配/冒号/括号/斜杠的复合模式丢（如 `出售炸药 电话`）、纯数字丢、跨表重复丢、同表重复丢。
+- **拼音缩写必须卡词边界**（这条最费手）：第一版按纯子串匹配，自查本仓库 24 个源文件就命中 12 个词——`www`、`js`、`sm`、`av`、`bt`、`rfa`、`ma`、`ly` 全是拼音首字母式条目，加上「网络」「复制」「限量」。改法是：纯字母且 ≤3 个字符的条目一律丢（光「其他词库」就丢 18 条），≥4 个字符的加 `~` 前缀，**匹配器要按词边界处理带 `~` 的词**。补完规则、再用 `allow.txt` 摘掉那三个中文误伤之后，同一轮自查 **命中 0 个词**。
+- **体积**：deny 14.9 KB + priority 27.9 KB，跟着 Functions bundle 走；不占 D1 额度、不在请求里联网。10 ms CPU 预算下，匹配要在 isolate 里把词表编成 DFA 一次并缓存，且扫描要设长度上限。
+- 上游的 `Organized/`「整理版」目录现在是空的（`政治类型.txt` 只有 1 字节，README 写「即将迎来重大更新」）；`ThirdPartyCompatibleFormats/TrChat/SensitiveLexicon.json` 是 `{lastUpdateDate:"2025-07-25", words:[…]}` 的扁平表、没分类，都不采用。
+- **还没做的**：简繁互通（上游个别表自带繁体对，我们不做转换）、`法1轮2功` 这类字符插入混淆（靠匹配器的规范化，M-B3 定口径）、以及 `allow.txt` 的长期维护——词表是别人的语境，站是我的语境，误伤只会随内容增多而冒出来，所以自查脚本要定期重跑，命中数不是 0 就是提示。
+
 ## 里程碑
 
 | 步 | 内容 | 状态 |
@@ -179,7 +198,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B1 | 只读论坛：三层页面 SSR、把 `/log` 文章灌进 D1、RSS/sitemap/404 | 完成（本地，未推）。`/log` 灌数据这步没东西可搬，见上面的实测 |
 | M-B1+ | 注入面扫描：HTML / XML / 响应头三条输出路径 | 完成（本地，未推）。41 条断言，修掉 C0 进 RSS 这一条 |
 | M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 完成（本地，未推）。114 条写入断言 + 15 条负例，修掉蜜罐反向、只读板块绕过、匿名共用昵称桶、最小间隔取错基准四条 |
-| M-B3 | 审核台 `/admin`：待审队列、通过/驳回/删除、敏感词、mod_log、举报 | 未开始 |
+| M-B3 | 审核台 `/admin`：待审队列、通过/驳回/删除、敏感词、mod_log、举报 | 未开始。词库已 vendor（deny 1119 / priority 2519 / allow 见上节），剩下的是 DFA 匹配器 + 命中写进同一条 INSERT 的 flags 列 + 队列排序高亮 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
