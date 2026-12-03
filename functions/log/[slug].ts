@@ -2,6 +2,7 @@ import type { Ctx } from '../../src/env';
 import { threadHtml } from '../../src/pages';
 import { getBoard, threadBySlug } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
+import { buildWriteCtx } from '../../src/write';
 
 const SLUG = /^[a-z0-9_-]{1,80}$/;
 
@@ -20,7 +21,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${thread.title} · 神雷 BBS`,
       description: thread.title,
       path: `/log/${slug}`,
-      body: threadHtml({ thread, board: board ?? undefined }),
+      body: threadHtml({ thread, board: board ?? undefined }, buildWriteCtx(env, request)),
     }),
   );
 };

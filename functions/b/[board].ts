@@ -2,6 +2,7 @@ import type { Ctx } from '../../src/env';
 import { boardHtml } from '../../src/pages';
 import { getBoard, listThreads } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
+import { buildWriteCtx } from '../../src/write';
 
 const BOARD = /^[a-z0-9_-]{1,24}$/;
 
@@ -20,7 +21,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${board.name} · 神雷 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
-      body: boardHtml(board, data),
+      body: boardHtml(board, data, buildWriteCtx(env, request)),
     }),
   );
 };

@@ -22,8 +22,9 @@ CREATE TABLE IF NOT EXISTS posts (
   slug         TEXT UNIQUE,           -- 只有从作品集 /log 搬进来的文章带 slug，用来保住原地址；论坛帖必须是 NULL——列上有 UNIQUE，多个 '' 会互撞（本地实测）
   body_md      TEXT NOT NULL,
   author_name  TEXT NOT NULL,         -- 昵称，仅展示用，不是身份
-  author_hash  TEXT,                  -- sha256(AUTH_SALT || 匿名 cookie)，用于「删自己的贴」；明文 cookie 不落库
+  author_hash  TEXT,                  -- sha256(AUTH_SALT || 访客 id)，用于「删自己的贴」；id 与签名都不落库
   ip_hash      TEXT NOT NULL,         -- sha256(AUTH_SALT || IP || 日)，限流用，不存原始 IP
+  nick_hash    TEXT,                  -- sha256(AUTH_SALT || 昵称 || 日)，弱额度桶；匿名帖为 NULL，不与他人共用
   status       TEXT NOT NULL DEFAULT 'pending',
   pinned       INTEGER NOT NULL DEFAULT 0,
   reply_count  INTEGER NOT NULL DEFAULT 0,
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS replies (
   author_name TEXT NOT NULL,
   author_hash TEXT,
   ip_hash     TEXT NOT NULL,
+  nick_hash   TEXT,                   -- 同 posts.nick_hash
   status      TEXT NOT NULL DEFAULT 'pending',
   created_at  TEXT NOT NULL,
   updated_at  TEXT,
@@ -83,7 +85,11 @@ CREATE INDEX IF NOT EXISTS posts_board_list ON posts(board_id, status, created_a
 CREATE INDEX IF NOT EXISTS posts_board_pinned ON posts(board_id, status, pinned, created_at);
 CREATE INDEX IF NOT EXISTS posts_queue ON posts(status, created_at);
 CREATE INDEX IF NOT EXISTS posts_ip_window ON posts(ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS posts_nick_window ON posts(nick_hash, created_at);
+CREATE INDEX IF NOT EXISTS posts_author_window ON posts(author_hash, created_at);
 CREATE INDEX IF NOT EXISTS replies_post_list ON replies(post_id, status, created_at);
 CREATE INDEX IF NOT EXISTS replies_queue ON replies(status, created_at);
 CREATE INDEX IF NOT EXISTS replies_ip_window ON replies(ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS replies_nick_window ON replies(nick_hash, created_at);
+CREATE INDEX IF NOT EXISTS replies_author_window ON replies(author_hash, created_at);
 CREATE INDEX IF NOT EXISTS reports_open ON reports(status, created_at);

@@ -8,7 +8,7 @@
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。
 - **署名默认可空**。留空就显示「匿名」（A岛那个路子）：昵称从来不是身份，只是签名档；能证明「这条是我发的」的只有发帖时服务端下发的那枚签名 cookie，用途限于删自己的贴。既然署名不承担防刷，就没必要强制它。
 - **先审后放**：任何写入落库时都是 `pending`，前台查询只取 `approved`。你在 `/admin` 里点通过，内容才出现。
-- **防刷四层**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳 + 按 IP/昵称的滑动窗口限流。
+- **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 昵称 / 签名 cookie 三维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
 - `/log` 从作品集搬进来，作为你自己的板块；作品集那边留 301。
 
 ## 选型理由
@@ -16,7 +16,7 @@
 | 选择 | 为什么 |
 | --- | --- |
 | Pages Functions 而不是 Workers + Static Assets | Pages 已在用、接 GitHub 后 push 即发布，免费额度按 Workers 计，静态资源不占额度 |
-| 服务端渲染 HTML，客户端零 JS（除 Turnstile 那段） | 论坛的内容形态就是「一屏屏文字」；SSR 让无 JS 读者、爬虫、`curl` 都能看到完整页面，也省掉一套前端状态 |
+| 服务端渲染 HTML，页面零自有 JS（只加载 Turnstile 那段校验脚本） | 论坛的内容形态就是「一屏屏文字」；SSR 让无 JS 读者、爬虫、`curl` 都能看到完整页面，也省掉一套前端状态。注意口径是「零**自有** JS」而不是「零 JS」：表单里那段 `challenges.cloudflare.com/turnstile/v0/api.js` 是必需的，断言也只对它开洞 |
 | D1 而不是 KV / DO | 列表页需要按 (板块, 状态, 时间) 翻页与计数，这是 SQL 的活；KV 做不到，DO 要自己管一致性 |
 | 正文只存 Markdown，渲染在请求期 | 少一份冗余数据、改渲染器不用回填；代价是每次读要多花一点 CPU，见下面的额度约束 |
 | 独立仓库、样式复制而不是抽公共包 | 只有两个消费方，一份 CSS 的重复比一层构建期依赖便宜 |
@@ -54,25 +54,30 @@ functions/        Pages Functions（文件即路由）；只有动态页
   b/[board].ts    板块列表 + ?p= 翻页
   post/[id].ts    帖子详情（按楼号）
   log/[slug].ts   从作品集搬来的长文，保住 /log/<slug> 原地址
+  submit.ts       唯一的写入口：发帖与回帖都走它（intent 区分），只认 POST
   rss.xml.ts      最近 20 帖
   sitemap.xml.ts  板块 + 已审帖
 migrations/       D1 的 SQL，按序号应用
-  0001_init.sql   boards / posts / replies / reports / mod_log / settings + 7 个索引
+  0001_init.sql   boards / posts / replies / reports / mod_log / settings + 12 个索引
   0002_boards.sql 茶馆 / 技术 / 日志 三个板块
 src/
-  render.ts       esc() + HTML 页壳 + Response 工厂 + 安全头
-  pages.ts        主板 / 板块 / 帖子三种页的 HTML
+  render.ts       esc() + HTML 页壳 + Response 工厂 + 安全头（含 303/405/413/415/503）
+  pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单与错误码文案表
+  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 落库
   queries.ts      数据层：每个前台页一次 batch()，一律只取 approved
   markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条
   feeds.ts        RSS 2.0 与 sitemap
-  security.ts     sha256、按天滚动的 IP 哈希、AUTH_SALT 缺失即拒绝写入
+  security.ts     sha256、按天滚动的 IP / 昵称哈希、HMAC 签名访客 cookie、AUTH_SALT 缺失即拒绝写入
   env.ts          Env / Ctx / 行类型
 scripts/
-  import-logs.mjs        读作品集 content/posts/*.md 生成 0003_import_logs.sql
-  fixtures-readonly.sql  本地验收用的演示数据（不要往远端库上跑）
-  fixtures-injection.sql 注入探针数据：控制字符、实体、协议、引号、CRLF、怪 slug
-  check-readonly.mjs     只读页的路线断言
-  check-injection.mjs    三条输出路径（HTML / XML / 响应头）的注入断言
+  import-logs.mjs           读作品集 content/posts/*.md 生成 0003_import_logs.sql
+  fixtures-readonly.sql     本地验收用的演示数据（不要往远端库上跑）
+  fixtures-injection.sql    注入探针数据：控制字符、实体、协议、引号、CRLF、怪 slug
+  fixtures-write.sql        只读板块 + 一条归档帖，用来证明回帖锁看的是板块而不是表单字段
+  check-readonly.mjs        只读页的路线断言
+  check-injection.mjs       三条输出路径（HTML / XML / 响应头）的注入断言
+  check-write.mjs           写入与限流断言（自己算哈希、自己播种、一条 SELECT 收口）
+  check-write-negative.mjs  两台负例实例：always-fail 密钥判负 / 密钥没配时入口关闭
 public/
   assets/bbs.css  黑白终端样式（作品集的同款 token）
   fonts/          VT323 / JetBrains Mono / Fusion Pixel 12px（中文像素回退）+ OFL 许可证
@@ -91,17 +96,42 @@ npm run dev                          # http://127.0.0.1:8787，绑定来自 wran
 npm run check:local                  # 只读页断言，需要 dev 已在跑
 npm run db:fixture:injection         # 追加注入探针
 npm run check:injection              # HTML / XML / 响应头三条输出路径的注入断言
+npm run db:fixture:write             # 追加只读板块 + 归档帖（回帖锁的负例）
+npm run check:write                  # 写入与限流断言，会自己播种 43 行再收口
 ```
 
 `--local` 的 D1 落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。
 `db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那三条。
-起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。
+**一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
+起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，三个 check 脚本都吃这个变量。
+三套 fixture 的 `id` 都写死了（只读 1–4、注入 5–8、写入负例 900，`check-write.mjs` 自己播种 7000+）：靠自增分区间的话，跑的先后顺序一变，两边就都错得莫名其妙——注入套件曾经因此全线 404。
 
-M-B2 之后要手工发一条帖验中文，用 node 不要用 curl（原因见 M-B0 记录）：
+手工发一条帖验中文（curl 会把中文发成 cp936，原因见 M-B0 记录）：
 
 ```bash
-node -e "fetch('http://127.0.0.1:8787/<M-B2 的发帖端点>',{method:'POST',body:new URLSearchParams({title:'地基探针 中文',body:'正文',author_name:'雪琪'})}).then(async r=>console.log(r.status,(await r.text()).match(/#\d+/)[0]))"
+node -e "
+const b=new URLSearchParams({intent:'post',board:'tea',title:'地基探针 中文',body:'正文',nick:'雪琪',_t:String(Math.floor(Date.now()/1000)-60),'cf-turnstile-response':'XXXX.DUMMY.TOKEN.XXXX'});
+fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'203.0.113.9'},body:b.toString(),redirect:'manual'}).then(async r=>console.log(r.status,r.headers.get('location')))"
 ```
+
+`wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B2 实测记录（2026-12-04，本地）
+
+- **断言**：`check:local` **80 通过 / 0 失败**、`check:injection` **41 / 0**、`check:write` **114 / 0**，负例两台 **8 / 0**（always-fail 密钥）与 **7 / 0**（密钥未配置），合计 **250 条**。`npx tsc --noEmit` 干净。
+- **Turnstile 测试密钥的坑（关键）**：官方 always-pass 密钥 `1x0000000000000000000000000000000AA` 实测对**任意非空 token 都返回 `success:true`**，垃圾串一样过；成功响应里 `hostname` 恒为 `example.com`。所以 ① 空 token 与超 2048 字符的 token 必须在发请求之前就在代码里判负，② 拒绝分支只能靠第二台实例（`-b TURNSTILE_SECRET=2x…AA`，官方 always-fail）证明，本机主实例永远走不到。域名白名单因此写成 `example.com | SITE_HOST`，否则线上自测会把好流量全拒掉。
+- **一次提交两次 D1 查询**：额度用一条带标量子查询的 `SELECT` 一次取回（小时/日/待审/昵称/访客/上一条时间/板块状态），加一次 `INSERT` 的 `.run()`。`batch()` 在这里不省额度——标量子查询已经把 7 个数压成 1 次调用。
+- **`formBytesMax` 为什么是 256 KB**：urlencoded 把一个 CJK 字符展成 9 字节（实测 20001 个中文字 ≈ 180 KB）。字节上限若贴着字符上限设，`body 20000 字` 这条永远撞不到，报出来的会是 413 而不是 `?e=long`。现在 19000 字中文正文（约 170 KB 编码后）正常入库，320 KB 才 413。
+- **跑出来的四条真缺陷**：
+  1. **蜜罐逻辑反了**：`form.get('_hp') !== ''` 在字段缺失时为真（`null !== ''`），会把所有正常提交当成机器人丢掉。改成 `(form.get('_hp') ?? '') !== ''`。
+  2. **回帖能绕开只读板块**：锁只看表单里的 `board`，而那玩意攻击者可写。改成按帖子自己所在的板块判定（`target_board_open` 子查询 keyed off `posts.board_id`），归档区那条 id 900 的负例现在稳定返回 `?e=locked`。
+  3. **匿名帖共用一个昵称桶**：留空昵称时哈希的是常量「匿名」，于是全站匿名发帖互相顶额度，第 7 个匿名访客就被第 1 个挡了。现在匿名帖 `nick_hash` 存 NULL，昵称桶只在真的署名时生效。
+  4. **最小间隔取错基准**：`ip_last || visitor_last` 取的是「存在」而不是「较新」，换个 cookie 就能绕过 60 秒。改成按字典序取更大者（`created_at` 统一是 `YYYY-MM-DDTHH:mm:ss.SSSZ`，字典序等于时间序）。
+- **Turnstile 脚本没引 = 假绿**：只读套件一开始「没有 script」全过，其实是因为表单根本没引 `api.js`，控件永远渲染不出来。补上脚本标签后，断言口径改成「零自有 JS」：内联 script 必须为 0，外部 script 只允许 `challenges.cloudflare.com/turnstile/v0/api.js`。**「断言通过」不等于「功能存在」**，这类负向断言尤其要人工看一眼页面。
+- **窗口是行不是计数器**：小时桶 6 / 日桶 12 / 待审桶 8 / 昵称桶 6 / 访客桶 10 / 最小间隔 60 秒，每个场景一个 TEST-NET IP（`203.0.113.x`），播种 43 行一条 `INSERT` 搞定，收口用一条 `SELECT`。脚本可反复跑：先按 id 段与 ip_hash 扫掉上一次痕迹。
+- **待审不可见仍然成立**：写进去的 pending 帖子/回复在板块页、主板、RSS、sitemap、帖子页五处出口都不出现；pending 回复不顶 `reply_count` 也不动 `last_reply_at`。
+- **PRG 不回显**：`?e=` 只认固定码表，塞任意串只会拿到那句兜底提示；错误页里不含配置细节（未配置时 503 的 body 不提 `AUTH_SALT` / `PLACEHOLDER`，原因只 `console.warn`）。
+- **UI 未实拍**：M-B2 只跑了 DOM 层断言（表单字段、蜜罐、`_t`、站点密钥与 `api.js`、`noscript` 说明），没有截图形化后的 Turnstile 控件——那需要真实站点密钥与浏览器交互，留到 M-B4 上线后手工过一遍。
 
 ## M-B0 实测记录（2026-12-03，本地）
 
@@ -134,7 +164,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 
 ## 注入面实测（2026-12-04，本地）
 
-`npm run check:injection` → **41 通过 / 0 失败**（连同 `check:local` 的 77 条，共 118 条）。探针在 `scripts/fixtures-injection.sql`，全部故意 approved——它们要出现在输出上才有意义。
+`npm run check:injection` → **41 通过 / 0 失败**（当时连同 `check:local` 的 77 条共 118 条；M-B2 里 `check:local` 涨到 80 条，见下面）。探针在 `scripts/fixtures-injection.sql`，全部故意 approved——它们要出现在输出上才有意义。
 
 - **顶得住的**：`<script>`、`<img onerror>`、`<?php` 一律变成可见文字；`"><script>` 顶不出属性；`]]>` 被 `esc()` 拆成 `]]&gt;`。协议白名单挡住了 `javascript:`、`data:text/html;base64,…`，也挡住 **HTML 实体写法** `&#106;avascript:` 与 `&#0000106;avascript:`——marked 解完实体仍过不了 `^https?://`。回帖里 4 条链接只留前 2 条，第 3、4 条降级成文字。
 - **响应头**：标题塞 `CR LF` 和 `Set-Cookie:` 之后，头值里没有 CR/LF、没有多出的 Set-Cookie、每条响应仍是 10 个头。怪 slug `../weird]]>&` 在路由正则处就 404，进 sitemap 时被 `encodeURIComponent` 成 `%2Fweird%5D%5D%3E%26`。
@@ -148,7 +178,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B0 | 脚手架、本地 Functions + D1 跑通写入→读回、官方额度核实 | 完成（本地，未推） |
 | M-B1 | 只读论坛：三层页面 SSR、把 `/log` 文章灌进 D1、RSS/sitemap/404 | 完成（本地，未推）。`/log` 灌数据这步没东西可搬，见上面的实测 |
 | M-B1+ | 注入面扫描：HTML / XML / 响应头三条输出路径 | 完成（本地，未推）。41 条断言，修掉 C0 进 RSS 这一条 |
-| M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 未开始 |
+| M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 完成（本地，未推）。114 条写入断言 + 15 条负例，修掉蜜罐反向、只读板块绕过、匿名共用昵称桶、最小间隔取错基准四条 |
 | M-B3 | 审核台 `/admin`：待审队列、通过/驳回/删除、敏感词、mod_log、举报 | 未开始 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
@@ -158,11 +188,11 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 
 - SQL 全部 `prepare().bind()`，没有字符串拼接。
 - 进 HTML / XML 的一律过 `esc()`，它是唯一出口：既转义 `& < > " '`，也删掉 C0 控制字符（`char(1)` 进 RSS 会让整份订阅解析失败，实测过）。Markdown 渲染沿用作品集里那个「`html` token 直接转义」的覆盖，用户写的原始 HTML 只会变成可见文字。
-- **校验只在服务端**。前端任何检查都能被 `curl` 绕过，只能算体验，不算边界；页面本来零 JS，也没有 `innerHTML` 这类注入落点。
+- **校验只在服务端**。前端任何检查都能被 `curl` 绕过，只能算体验，不算边界；页面没有自有 JS，也就没有 `innerHTML` 这类注入落点。
 - 链接最多 2 条，`rel="nofollow ugc noopener"`；只放 `^https?://`（HTML 实体写法在 marked 解完实体后照样被挡）；不许图片、不许 iframe（CSP 也拦着）。
 - CSP `default-src 'none'`，只放开 challenges.cloudflare.com 的脚本与框架；`form-action 'self'`。静态侧写在 `_headers`，函数侧写在 `src/render.ts`，两份保持一致（`_headers` 管不到 Functions）。
-- 写入端点校验同源 `Origin`/`Sec-Fetch-Site`，Turnstile 缺失即 400，不降级放行。
-- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希按天滚动。
+- **写入路径的边界（M-B2 落地版）**：`POST /submit` 只认 POST（其余 405 + `Allow: POST`）；`Content-Type` 不是 urlencoded → 415；体超 256 KB → 413；返回值一律走 303 + 固定错误码表，用户可控文本不进 HTML、也不回显。蜜罐命中当「成功」处理（假回执，不落库），超限是明确拒绝而不是截断放行。CSRF 靠三样：CSP `form-action 'self'`、cookie `SameSite=Lax`（跨站 POST 带不上）、以及签名 cookie 本身只授予「这是我发过的」而不是任何权限；没有再叠一层 `Origin` 校验——它能挡的东西这三样已经挡了。
+- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（M-B3 要靠它认作者）。
 - `AUTH_SALT` 没配就拒绝写入，而不是退化成固定盐。
 - **不做浏览器指纹**。它要发帖页跑采集脚本（放弃零 JS），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——因为先审后放决定了冲击波灌不满站点、只会灌满待审队列和 D1 的 10 万行写/天。
 - UA、`sec-ch-ua`、`Accept-Language` 这类**服务端本来就看得到的头**可以哈希成一个软权重，只用来调低限流阈值，不用于识别身份；不为此加一行 JS。

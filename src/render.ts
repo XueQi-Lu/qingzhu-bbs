@@ -118,7 +118,7 @@ export function methodNotAllowed(path: string): Response {
       title: '405 · 只读',
       path,
       body: `<h1>405</h1>
-<p class="dim">这里只接受 GET，另有用途的地址会在 M-B2 开放 POST。</p>
+<p class="dim">这里只接受 GET；发言请走 <code>/submit</code>。</p>
 <p><a href="/">← 回主板</a></p>`,
     }),
     405,
@@ -136,5 +136,74 @@ export function notFound(path: string): Response {
 <p><a href="/">← 回主板</a></p>`,
     }),
     404,
+  );
+}
+
+/**
+ * 303 See Other：POST 之后必须让浏览器改用 GET 落到目标页，
+ * 否则刷新=重发。状态码选 303 而不是 302 就是为这个语义。
+ */
+export function redirect(location: string, extra: HeadersInit = {}): Response {
+  return new Response(null, {
+    status: 303,
+    headers: { Location: location, 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...extra },
+  });
+}
+
+/** 写入端点只吃 POST；GET 到这里给 405 而不是 404，方便确认路由确实存在。 */
+export function submitMethodNotAllowed(path: string): Response {
+  return html(
+    page({
+      title: '405 · 这个入口只收 POST',
+      path,
+      body: `<h1>405</h1>
+<p class="dim">发言入口只接受表单 POST。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    405,
+    { Allow: 'POST' },
+  );
+}
+
+/** 表单体量超限：整包退回，不做「截断后收下」。 */
+export function tooLarge(path: string): Response {
+  return html(
+    page({
+      title: '413 · 太长了',
+      path,
+      body: `<h1>413</h1>
+<p class="dim">这一整包表单超过了允许的大小，请少写一点。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    413,
+  );
+}
+
+export function unsupportedType(path: string): Response {
+  return html(
+    page({
+      title: '415 · 只收表单',
+      path,
+      body: `<h1>415</h1>
+<p class="dim">发言入口只接受 <code>application/x-www-form-urlencoded</code>。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    415,
+    { Accept: 'application/x-www-form-urlencoded' },
+  );
+}
+
+/** 写入没配好（缺密钥/还是占位值）时的 503。理由只进日志和 README，不回显给访客。 */
+export function unavailable(path: string, reason: string): Response {
+  console.warn(`writes closed: ${reason}`);
+  return html(
+    page({
+      title: '503 · 发言暂时关闭',
+      path,
+      body: `<h1>503</h1>
+<p class="dim">发言入口暂时不可用，读帖不受影响。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    503,
   );
 }

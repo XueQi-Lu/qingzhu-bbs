@@ -51,7 +51,90 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
 <ul class="list">${latest}</ul>`;
 }
 
-export function boardHtml(board: Board, data: ThreadPage): string {
+export interface WriteCtx {
+  /** 写入端点是否可用（缺密钥或还是占位值时为 false，表单整块不渲染）。 */
+  open: boolean;
+  sitekey: string;
+  /** 页面渲染时刻，服务端签发；提交时用来判断「是不是一打开就交」。 */
+  ts: number;
+  /** noticeHtml() 的结果，URL 里的错误码只映射成我们自己的话。 */
+  notice: string;
+}
+
+const NOTICES: Record<string, string> = {
+  done: '收到了，这条先进待审队列；放行后就出现在这里。',
+  fast: '提交得太快，等几秒钟再发一次。',
+  stale: '这个表单开太久了，刷新页面重新填。',
+  turnstile: '人机验证没通过，刷新页面再试一次。',
+  empty: '标题和正文都得写。',
+  long: '超长度了：标题 120 字、昵称 24 字、正文 20000 字以内。',
+  rate: '同一来源发言太频繁，稍后再来。',
+  queue: '你在待审队列里的内容已经够多，等放行后再发。',
+  daily: '这个昵称今天发得有点多，明天再来。',
+  locked: '这个板块只读，不接受新内容。',
+};
+
+const NOTICES_FALLBACK = '这条没发出去，刷新页面再试一次。';
+
+/**
+ * 回显只认我们自己的固定码表：?e= 后面塞什么都只会得到那句兜底提示，
+ * 用户可控文本一律不进 HTML——这是 PRG 唯一敢把 query 带进页面的地方。
+ */
+export function noticeHtml(query: URLSearchParams): string {
+  if (query.get('done') === '1') return noticeBlock(NOTICES['done'] ?? NOTICES_FALLBACK, false);
+  const code = query.get('e') ?? '';
+  if (!code) return '';
+  return noticeBlock(NOTICES[code] ?? NOTICES_FALLBACK, true);
+}
+
+function noticeBlock(text: string, err: boolean): string {
+  return `<p class="notice${err ? ' err' : ''}">${esc(text)}</p>`;
+}
+
+/** 发帖 / 回帖表单。蜜罐字段填了就当成功（服务端丢弃），所以这里给它一个像样的名字。 */
+function writeFormHtml(
+  write: WriteCtx,
+  form: {
+    intent: 'post' | 'reply';
+    boardId: string;
+    postId?: number;
+    locked: boolean;
+    summary: string;
+    submit: string;
+  },
+): string {
+  if (!write.open) return '<p class="closed">发言入口暂未开放：服务端还没配好验证密钥。</p>';
+  if (form.locked) return '<p class="closed">这个板块只读。</p>';
+
+  const hidden = [
+    `<input type="hidden" name="intent" value="${esc(form.intent)}">`,
+    `<input type="hidden" name="board" value="${esc(form.boardId)}">`,
+    form.postId ? `<input type="hidden" name="post" value="${form.postId}">` : '',
+    `<input type="hidden" name="_t" value="${write.ts}">`,
+  ].join('');
+  const widget = write.sitekey
+    ? `<div class="cf-turnstile" data-sitekey="${esc(write.sitekey)}" data-theme="dark" data-appearance="always"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
+    : '<p class="notice err">人机验证未配置。</p>';
+
+  return `<details class="write">
+<summary>${esc(form.summary)}</summary>
+${write.notice}
+<form method="post" action="/submit" class="wform">
+${hidden}
+<span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
+${form.intent === 'post' ? '<label>标题<input type="text" name="title" maxlength="120" placeholder="一句话说清楚" required></label>' : ''}
+<label>昵称<input type="text" name="nick" maxlength="24" placeholder="留空即匿名"></label>
+<label>正文<textarea name="body" rows="8" maxlength="20000" placeholder="支持 Markdown；链接最多两个" required></textarea></label>
+${widget}
+<noscript><p class="dim">人机验证要跑 JS，脚本关掉时这个表单发不出去，读帖不受影响。</p></noscript>
+<button type="submit">${esc(form.submit)}</button>
+<p class="dim small">提交后进入待审队列，通过后才会显示；不会公开 IP 与设备信息。</p>
+</form>
+</details>`;
+}
+
+export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx): string {
   const rows = data.threads.length
     ? data.threads.map(threadRow).join('\n')
     : '<li class="dim">（这个板块还没有内容）</li>';
@@ -61,7 +144,13 @@ export function boardHtml(board: Board, data: ThreadPage): string {
 ${pager}
 <ul class="list">${rows}</ul>
 ${pager}
-<p class="closed">发帖与回帖在 M-B2 接入：需要过 Turnstile 人机验证，内容先进待审队列，你在后台点通过才出现在这里。</p>`;
+${writeFormHtml(write, {
+  intent: 'post',
+  boardId: board.id,
+  locked: !!board.locked,
+  summary: '发个新帖',
+  submit: '提交到待审队列',
+})}`;
 }
 
 function pagerHtml(boardId: string, pageNow: number, pages: number): string {
@@ -80,7 +169,7 @@ export interface ThreadViewInput {
   board?: Board | undefined;
 }
 
-export function threadHtml({ thread, board }: ThreadViewInput): string {
+export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx): string {
   const main = renderMarkdown(thread.body_md);
   const replies = thread.replies.map(
     (r, i) => {
@@ -106,5 +195,12 @@ export function threadHtml({ thread, board }: ThreadViewInput): string {
 </article>
 <ol class="replies">${replies.length ? replies.join('\n') : '<li class="dim">（还没有回复）</li>'}</ol>
 ${nav}
-<p class="closed">回帖在 M-B2 开放：Turnstile 验证 + 待审队列。</p>`;
+${writeFormHtml(write, {
+  intent: 'reply',
+  boardId: thread.board_id,
+  postId: thread.id,
+  locked: !!board?.locked,
+  summary: '回这一贴',
+  submit: '提交到待审队列',
+})}`;
 }

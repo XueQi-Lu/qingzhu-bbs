@@ -3,7 +3,7 @@
 //   npx wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql
 //   node scripts/check-readonly.mjs
 // 断言依赖 fixtures-readonly.sql 里的标题和楼号，换数据要同步改这里。
-const BASE = 'http://127.0.0.1:8787';
+const BASE = process.env.BBS_BASE ?? 'http://127.0.0.1:8787';
 let pass = 0;
 const fails = [];
 
@@ -167,9 +167,14 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
 // ---------------------------------------------------------------- 无 JS 可读
 {
   const r = await get('/post/2');
-  console.log('\n无 JS 可读性');
-  check('页面不依赖 script 标签', !/<script/i.test(r.body));
+  console.log('\n无自有 JS 可读性');
+  const srcs = [...r.body.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
+  check('页面没有内联 script', !/<script(?![^>]*\bsrc=)/i.test(r.body));
+  check('外部 script 只来自 Turnstile', srcs.length > 0 && srcs.every((s) => s.startsWith('https://challenges.cloudflare.com/')), srcs.join(' '));
   check('正文在 HTML 里而不是运行时注入', r.body.includes('随便说两句'));
+  check('回帖表单在页面里', r.body.includes('<textarea name="body"'));
+  const idx = await get('/');
+  check('主板无表单也无 JS', !idx.body.includes('<textarea') && !/<script/i.test(idx.body));
 }
 
 console.log(`\n=== 断言 ${pass} 通过 / ${fails.length} 失败 ===`);

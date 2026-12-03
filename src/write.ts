@@ -1,0 +1,289 @@
+/**
+ * M-B2 写入通道：发帖与回帖的唯一入口。
+ *
+ * 口径（都是本地实测过的行为，见 README 的 M-B2 记录）：
+ *   1. 一律落 `pending`，前台只读 approved——先审后放没有例外。
+ *   2. 校验全在服务端：Turnstile 由这里向 siteverify 验，不信浏览器任何一句话。
+ *   3. 超限退回而不是静默截断——把作者写的话剪掉再存进库，等于替他说谎。
+ *   4. 一次提交恰好两次 D1 查询：一条 SELECT 把板块状态和所有额度桶一起读完，再加一次 INSERT。
+ *      Free 档单次调用 50 次查询、每天 10 万次写，余量很大但不该白扔。
+ *   5. 待审回复不动 posts.reply_count / last_reply_at，放行时才结算——否则没过审的内容会先把帖子顶到列表前面。
+ */
+import type { Env } from './env';
+import type { WriteCtx } from './pages';
+import { noticeHtml } from './pages';
+import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
+import {
+  authorHash,
+  clientIp,
+  ipHash,
+  newVisitorId,
+  nickHash,
+  readCookie,
+  requireSalt,
+  signVisitor,
+  visitorCookie,
+  VISITOR_COOKIE,
+  verifyVisitor,
+} from './security';
+
+export const LIMITS = {
+  titleMax: 120,
+  nickMax: 24,
+  bodyMax: 20000,
+  /**
+   * 表单体量上限要按最坏情况算：urlencoded 会把每个中文字符展成 %XX%XX%XX 九个 ASCII 字节，
+   * 20000 字正文就是 ~180KB。卡在 64KB 的话「正文 20000 字」这条限制中文永远够不着，
+   * 用户只会看到一个莫名其妙的 413。留 256KB，让字符数成为真正的限制。
+   */
+  formBytesMax: 256 * 1024,
+  /** 表单时间戳：打开就交的一律是脚本。 */
+  minAgeSeconds: 3,
+  maxAgeSeconds: 6 * 3600,
+  /** 同一来源两次写入的最小间隔。 */
+  minIntervalSeconds: 60,
+  ipHour: 6,
+  ipDay: 12,
+  /** 先审后放的压力在队列里，所以单独给一条 pending 上限。 */
+  ipPendingDay: 8,
+  nickDay: 6,
+  visitorDay: 10,
+} as const;
+
+const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const SITE_HOST = 'bbs.luxueqi.cc.cd';
+const TOKEN_MAX = 2048;
+
+const ZW = /[\u200B-\u200D\uFEFF]/g;
+const BOARD = /^[a-z0-9_-]{1,24}$/;
+const ID = /^\d{1,9}$/;
+
+/** 单行字段：控制字符、零宽字符全清，换行和连续空白压成一个空格。 */
+export function cleanOneLine(value: string): string {
+  return stripC0(value).replace(ZW, '').replace(/\s+/g, ' ').trim();
+}
+
+/** 正文：统一换行、去行尾空白、最多三个连续空行。 */
+export function cleanBody(value: string): string {
+  return stripC0(value)
+    .replace(/\r\n?/g, '\n')
+    .replace(ZW, '')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+}
+
+const len = (value: string): number => [...value].length;
+
+export function writesEnabled(env: Env): { open: boolean; reason: string } {
+  if (!env.AUTH_SALT) return { open: false, reason: '缺少 AUTH_SALT' };
+  const sitekey = env.TURNSTILE_SITEKEY ?? '';
+  const secret = env.TURNSTILE_SECRET ?? '';
+  if (!sitekey || !secret) return { open: false, reason: '缺少 Turnstile 配置' };
+  if (/PLACEHOLDER/i.test(sitekey) || /PLACEHOLDER/i.test(secret)) return { open: false, reason: 'Turnstile 仍是占位值' };
+  return { open: true, reason: '' };
+}
+
+/** 页面侧只需要知道「表单要不要渲染、用哪个站点密钥、这次是回到哪条提示」。 */
+export function buildWriteCtx(env: Env, request: Request): WriteCtx {
+  const gate = writesEnabled(env);
+  return {
+    open: gate.open,
+    sitekey: gate.open ? (env.TURNSTILE_SITEKEY ?? '') : '',
+    ts: Math.floor(Date.now() / 1000),
+    notice: noticeHtml(new URL(request.url).searchParams),
+  };
+}
+
+async function verifyTurnstile(env: Env, token: string, ip: string): Promise<boolean> {
+  // 空 token 直接判负：测试密钥对任意非空 token 都返回 success（本地实测），
+  // 少了这一句，本地永远测不出「没做人机验证」这条路。
+  if (!token || token.length > TOKEN_MAX) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(VERIFY_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
+    });
+    if (!res.ok) return false;
+    const json = (await res.json()) as { success?: boolean; hostname?: string };
+    if (json.success !== true) return false;
+    // 官方写明：测试密钥的成功响应固定 hostname=example.com，真密钥才需要比域名。
+    if (json.hostname && json.hostname !== 'example.com' && json.hostname !== SITE_HOST) return false;
+    return true;
+  } catch {
+    return false; // 网络异常/超时一律按未通过处理，宁可让真人重试一次
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface Counters {
+  board_exists: number;
+  board_open: number;
+  target_status: string;
+  target_slug: string;
+  target_board_open: number;
+  ip_hour: number;
+  ip_day: number;
+  ip_pending: number;
+  nick_day: number;
+  visitor_day: number;
+  ip_last: string;
+  visitor_last: string;
+}
+
+const COUNTER_SQL = `SELECT
+  (SELECT COUNT(*) FROM boards WHERE id = ?1)                                    AS board_exists,
+  (SELECT COUNT(*) FROM boards WHERE id = ?1 AND locked = 0)                     AS board_open,
+  COALESCE((SELECT status FROM posts WHERE id = ?2), '')                          AS target_status,
+  COALESCE((SELECT slug  FROM posts WHERE id = ?2), '')                           AS target_slug,
+  -- 回帖只认帖子自己所在的板块是否只读，不认表单里声明的 board：那玩意是攻击者可写的。
+  (SELECT COUNT(*) FROM boards b
+     WHERE b.id = (SELECT board_id FROM posts WHERE id = ?2) AND b.locked = 0)    AS target_board_open,
+  (SELECT COUNT(*) FROM posts   WHERE ip_hash = ?3 AND created_at >= ?4)
+  + (SELECT COUNT(*) FROM replies WHERE ip_hash = ?3 AND created_at >= ?4)        AS ip_hour,
+  (SELECT COUNT(*) FROM posts   WHERE ip_hash = ?3)
+  + (SELECT COUNT(*) FROM replies WHERE ip_hash = ?3)                             AS ip_day,
+  (SELECT COUNT(*) FROM posts   WHERE ip_hash = ?3 AND status = 'pending')
+  + (SELECT COUNT(*) FROM replies WHERE ip_hash = ?3 AND status = 'pending')      AS ip_pending,
+  (SELECT COUNT(*) FROM posts   WHERE nick_hash = ?5)
+  + (SELECT COUNT(*) FROM replies WHERE nick_hash = ?5)                           AS nick_day,
+  (SELECT COUNT(*) FROM posts   WHERE author_hash = ?6 AND created_at >= ?7)
+  + (SELECT COUNT(*) FROM replies WHERE author_hash = ?6 AND created_at >= ?7)    AS visitor_day,
+  COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE ip_hash = ?3
+                                         UNION ALL SELECT created_at FROM replies WHERE ip_hash = ?3)), '') AS ip_last,
+  COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE author_hash = ?6
+                                         UNION ALL SELECT created_at FROM replies WHERE author_hash = ?6)), '') AS visitor_last`;
+
+/**
+ * POST /submit 的全部逻辑。返回 Response，路由只负责转交。
+ * 反馈一律走固定错误码 + 303 回原页（PRG），不把用户输入回显进 URL 或页面。
+ */
+export async function handleSubmit(env: Env, request: Request): Promise<Response> {
+  const gate = writesEnabled(env);
+  if (!gate.open) return unavailable('/submit', gate.reason);
+
+  const type = request.headers.get('Content-Type') ?? '';
+  if (!type.toLowerCase().startsWith('application/x-www-form-urlencoded')) {
+    return unsupportedType('/submit');
+  }
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > LIMITS.formBytesMax) return tooLarge('/submit');
+
+  const form = new URLSearchParams(new TextDecoder('utf-8').decode(raw));
+  const intent = form.get('intent');
+  const boardId = form.get('board') ?? '';
+  const targetId = form.get('post') ?? '';
+  const back =
+    intent === 'reply' && ID.test(targetId)
+      ? `/post/${targetId}`
+      : intent === 'post' && BOARD.test(boardId)
+        ? `/b/${boardId}`
+        : '';
+  if (!back) return notFoundSubmit();
+
+  // 蜜罐：填了就当成功，一行都不落库。告诉脚本「被识破」只会教它改写法。
+  if ((form.get('_hp') ?? '') !== '') return redirect(`${back}?done=1`);
+
+  const ts = Number(form.get('_t') ?? '0');
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(ts) || ts <= 0 || now - ts < LIMITS.minAgeSeconds) return redirect(`${back}?e=fast`);
+  if (now - ts > LIMITS.maxAgeSeconds) return redirect(`${back}?e=stale`);
+
+  const ip = clientIp(request);
+  if (!(await verifyTurnstile(env, form.get('cf-turnstile-response') ?? '', ip))) {
+    return redirect(`${back}?e=turnstile`);
+  }
+
+  const title = cleanOneLine(form.get('title') ?? '');
+  const bodyRaw = form.get('body') ?? '';
+  const body = cleanBody(bodyRaw);
+  const nick = cleanOneLine(form.get('nick') ?? '');
+  if (!title || !body) return redirect(`${back}?e=empty`);
+  if (len(title) > LIMITS.titleMax) return redirect(`${back}?e=long`);
+  if (len(body) > LIMITS.bodyMax) return redirect(`${back}?e=long`);
+  if (nick && len(nick) > LIMITS.nickMax) return redirect(`${back}?e=long`);
+
+  const salt = requireSalt(env);
+  const day = new Date().toISOString().slice(0, 10);
+  const shownNick = nick || '匿名';
+  // 昵称桶只在作者主动署名时生效：匿名帖共用「匿名」这个桶，一起限流会把正常人挡在门外。
+  const [ipH, nickH] = await Promise.all([
+    ipHash(salt, ip, day),
+    nick ? nickHash(salt, shownNick, day) : Promise.resolve<string | null>(null),
+  ]);
+
+  // 访客 cookie：签名过才算同一个人；没有或伪造过就发个新的，这次按新访客计。
+  const signed = readCookie(request.headers.get('Cookie'), VISITOR_COOKIE);
+  const validVid = await verifyVisitor(salt, signed);
+  const newVid = validVid ? null : newVisitorId();
+  const vid = validVid ?? newVid!;
+  const aHash = await authorHash(salt, vid);
+
+  const nowIso = new Date().toISOString();
+  const row = await env.BBS_DB.prepare(COUNTER_SQL)
+    .bind(
+      boardId,
+      intent === 'reply' ? Number(targetId) : 0,
+      ipH,
+      new Date(Date.now() - 3600_000).toISOString(),
+      nickH,
+      aHash,
+      `${day}T00:00:00.000Z`,
+    )
+    .first<Record<string, unknown>>();
+  const c = (row ?? {}) as unknown as Counters;
+
+  if (intent === 'post') {
+    if (!c.board_exists) return notFoundSubmit();
+    if (!c.board_open) return redirect(`${back}?e=locked`);
+  } else {
+    // 待审/被拒/已删的帖子在前台本来就不存在，所以一律 404，不给「还没过审」这种提示。
+    if (c.target_status !== 'approved') return notFoundSubmit();
+    if (!c.target_board_open) return redirect(`${back}?e=locked`);
+  }
+
+  // 取两个来源里更新的那条：IP 桶和访客桶谁先卡住算谁。created_at 定长 ISO，字典序即时间序。
+  const lastIso = c.ip_last > c.visitor_last ? c.ip_last : c.visitor_last;
+  if (lastIso && (Date.now() - Date.parse(lastIso)) / 1000 < LIMITS.minIntervalSeconds) {
+    return redirect(`${back}?e=rate`);
+  }
+  if (c.ip_hour >= LIMITS.ipHour || c.ip_day >= LIMITS.ipDay || c.visitor_day >= LIMITS.visitorDay) {
+    return redirect(`${back}?e=rate`);
+  }
+  if (c.ip_pending >= LIMITS.ipPendingDay) return redirect(`${back}?e=queue`);
+  if (nick && c.nick_day >= LIMITS.nickDay) return redirect(`${back}?e=daily`);
+
+  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at)
+                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 'pending', ?8)`;
+  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)`;
+
+  if (intent === 'post') {
+    await env.BBS_DB.prepare(postSql).bind(boardId, title, body, shownNick, aHash, ipH, nickH, nowIso).run();
+  } else {
+    await env.BBS_DB.prepare(replySql).bind(Number(targetId), body, shownNick, aHash, ipH, nickH, nowIso).run();
+  }
+
+  const targetUrl = intent === 'post' ? `/b/${boardId}` : c.target_slug ? `/log/${c.target_slug}` : `/post/${targetId}`;
+  const headers: Record<string, string> = {};
+  if (newVid) headers['Set-Cookie'] = visitorCookie(await signVisitor(salt, newVid), new URL(request.url).protocol === 'https:');
+  return redirect(`${targetUrl}?done=1`, headers);
+}
+
+function notFoundSubmit(): Response {
+  return html(
+    page({
+      title: '404 · 没这个去处',
+      path: '/submit',
+      body: `<h1>404</h1>
+<p class="dim">要发言的板块或帖子不存在，或者还没过审。</p>
+<p><a href="/">← 回主板</a></p>`,
+    }),
+    404,
+  );
+}

@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
-const BASE = 'http://127.0.0.1:8787';
+const BASE = process.env.BBS_BASE ?? 'http://127.0.0.1:8787';
 const TMP = 'D:/tmp';
 let pass = 0;
 const fails = [];
@@ -25,11 +25,20 @@ async function get(path) {
   return { status: res.status, headers: res.headers, body: await res.text() };
 }
 
+/** M-B2 起，页面里唯一允许的 script 是 Turnstile 的 api.js；其余（内联、第三方、探针注入）都算失败。 */
+function foreignScripts(body) {
+  const inline = [...body.matchAll(/<script(?![^>]*\bsrc=)/gi)].map(() => '[inline]');
+  const external = [...body.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)]
+    .map((m) => m[1])
+    .filter((s) => !/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/.test(s ?? ''));
+  return [...inline, ...external];
+}
+
 // ---------------------------------------------------------------- HTML
 const thread = await get('/post/5');
 console.log('\nGET /post/5（标签 / 实体 / 协议 / 引号探针）');
 check('状态 200', thread.status === 200, String(thread.status));
-check('没有任何 script 标签', !/<script/i.test(thread.body), preview(thread.body.match(/.{0,30}<script.{0,30}/i)?.[0] ?? ''));
+check('除了 Turnstile 没有任何 script', foreignScripts(thread.body).length === 0, preview(foreignScripts(thread.body).join(' ')));
 check('没有 onerror 落进标签属性', !/<[a-z]+[^>]*\sonerror=/i.test(thread.body), preview(thread.body.match(/<[^>]{0,80}onerror[^>]{0,40}>/i)?.[0] ?? ''));
 check('没有 javascript: href', !/href="javascript:/i.test(thread.body));
 check('没有 data: href', !/href="data:/i.test(thread.body));

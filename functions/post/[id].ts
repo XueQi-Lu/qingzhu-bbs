@@ -2,6 +2,7 @@ import type { Ctx } from '../../src/env';
 import { threadHtml } from '../../src/pages';
 import { getBoard, threadById, threadUrl } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
+import { buildWriteCtx } from '../../src/write';
 
 const ID = /^\d{1,9}$/;
 
@@ -20,7 +21,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${thread.title} · 神雷 BBS`,
       description: thread.title,
       path: canonical,
-      body: threadHtml({ thread, board: board ?? undefined }),
+      body: threadHtml({ thread, board: board ?? undefined }, buildWriteCtx(env, request)),
     }),
   );
 };
