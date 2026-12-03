@@ -12,7 +12,8 @@ import { basename, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 const SRC = process.argv[2] ?? '../personal-site/content/posts';
-const OUT = process.argv[3] ?? './migrations/0003_import_logs.sql';
+// 0004：0003 已经给了 flags 迁移（migrations/0003_flags.sql），这个号不能撞。
+const OUT = process.argv[3] ?? './migrations/0004_import_logs.sql';
 const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/;
 
 const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
@@ -55,7 +56,7 @@ for (const file of files) {
   });
 }
 
-const header = `-- 0003_import_logs.sql
+const header = `-- 0004_import_logs.sql
 -- 由 scripts/import-logs.mjs 从 ${SRC} 生成（${new Date().toISOString().slice(0, 10)}）。
 -- 源文件仍在 personal-site 的 git 历史里，这里是副本，不是唯一出处。
 `;

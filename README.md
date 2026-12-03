@@ -56,23 +56,31 @@ functions/        Pages Functions（文件即路由）；只有动态页
   post/[id].ts    帖子详情（按楼号）
   log/[slug].ts   从作品集搬来的长文，保住 /log/<slug> 原地址
   submit.ts       唯一的写入口：发帖与回帖都走它（intent 区分），只认 POST
+  admin/index.ts  审核台首页（待审队列 + 动作处理），只导出通用 onRequest：GET 看队列、POST 下动作
+  admin/login.ts  口令页与登录 POST（限流、发会话都在这）
+  admin/logout.ts 只认同源 POST，动作就是把会话 cookie 置空
   rss.xml.ts      最近 20 帖
   sitemap.xml.ts  板块 + 已审帖
 migrations/       D1 的 SQL，按序号应用
   0001_init.sql   boards / posts / replies / reports / mod_log / settings + 12 个索引
   0002_boards.sql 茶馆 / 技术 / 日志 三个板块
+  0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
 src/
-  render.ts       esc() + HTML 页壳 + Response 工厂 + 安全头（含 303/405/413/415/503）
+  render.ts       esc() + HTML 页壳 + Response 工厂 + 安全头（含 303/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单与错误码文案表
-  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 落库
+  write.ts        写入管线：门禁 → 体量 → 蜜罐 → 时间戳 → Turnstile → 清洗 → 三维度窗口 → 扫词 → 落库
+  lexicon.ts      匹配器：NFKC+小写规范化、trie 子串、`~` 词边界、SCAN_LIMIT=8000、TERMS_CAP=12
+  lexicon-data.ts 编译进 bundle 的词表（deny 1119 / priority 2517 + 上游 commit 元信息），由生成脚本产出
+  moderation.ts   审核台数据层：待审队列、统计、动作（状态迁移 + 楼上结算 + mod_log）、登录失败窗口
+  admin.ts        审核台本身：会话签发与校验、限流、队列渲染、命中高亮、三动作
   queries.ts      数据层：每个前台页一次 batch()，一律只取 approved
   markdown.ts     marked 的一次性实例：HTML 转义、图片不渲染、链接最多 2 条
   feeds.ts        RSS 2.0 与 sitemap
-  security.ts     sha256、按天滚动的 IP / 昵称哈希、HMAC 签名访客 cookie、AUTH_SALT 缺失即拒绝写入
+  security.ts     sha256、按天滚动的 IP / 昵称哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
   env.ts          Env / Ctx / 行类型
 scripts/
-  import-logs.mjs           读作品集 content/posts/*.md 生成 0003_import_logs.sql
-  import-lexicon.mjs        钉死上游 commit，把敏感词表裁成 lexicon/ 的三桶字表
+  import-logs.mjs           读作品集 content/posts/*.md 生成 0004_import_logs.sql
+  import-lexicon.mjs        钉死上游 commit，把敏感词表裁成 lexicon/ 的三桶字表；--check 查产物漂移
   fixtures-readonly.sql     本地验收用的演示数据（不要往远端库上跑）
   fixtures-injection.sql    注入探针数据：控制字符、实体、协议、引号、CRLF、怪 slug
   fixtures-write.sql        只读板块 + 一条归档帖，用来证明回帖锁看的是板块而不是表单字段
@@ -80,15 +88,17 @@ scripts/
   check-injection.mjs       三条输出路径（HTML / XML / 响应头）的注入断言
   check-write.mjs           写入与限流断言（自己算哈希、自己播种、一条 SELECT 收口）
   check-write-negative.mjs  两台负例实例：always-fail 密钥判负 / 密钥没配时入口关闭
+  check-lexicon.mjs         匹配器断言（直接 import src/lexicon.ts）+ 扫描 CPU 实测
+  check-admin.mjs           审核台断言：未登录不泄漏、口令、会话、限流、队列排序高亮、三动作、退出
 public/
-  assets/bbs.css  黑白终端样式（作品集的同款 token）
+  assets/bbs.css  黑白终端样式（作品集的同款 token）+ 审核台的队列卡片
   fonts/          VT323 / JetBrains Mono / Fusion Pixel 12px（中文像素回退）+ OFL 许可证
   404.html        静态 404
   _headers        静态资源的 CSP 与缓存策略（Functions 的响应吃不到，见实测）
 lexicon/          审核词库（M-B3 用），由 import-lexicon.mjs 生成
   deny.txt        1119 条：色情 / 暴恐 / 涉枪涉爆
-  priority.txt    2519 条：政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他——只排序，不判负
-  allow.txt       我们自己的减除表（手写，生成时不覆盖）
+  priority.txt    2517 条：政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他——只排序，不判负
+  allow.txt       我们自己的减除表 3 条（手写，生成时不覆盖）
   LICENSE.upstream.txt  上游 MIT 原文，随产物一起留着
 wrangler.json     只为本地 dev 存在；线上绑定在 Cloudflare 后台配
 ```
@@ -97,7 +107,7 @@ wrangler.json     只为本地 dev 存在；线上绑定在 Cloudflare 后台配
 
 ```bash
 npm install
-npm run db:reset:local               # 清 .wrangler/state、建表、灌三个板块
+npm run db:reset:local               # 清 .wrangler/state、建表、灌三个板块、加 flags 列
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -105,12 +115,16 @@ npm run db:fixture:injection         # 追加注入探针
 npm run check:injection              # HTML / XML / 响应头三条输出路径的注入断言
 npm run db:fixture:write             # 追加只读板块 + 归档帖（回帖锁的负例）
 npm run check:write                  # 写入与限流断言，会自己播种 43 行再收口
+npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
+npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
+npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口（跑在最后）
 ```
 
 `--local` 的 D1 落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。
 `db:reset:local` 里用了 `rm -rf`，得在 Git Bash 这类 POSIX shell 下跑；cmd 里改成手动删 `.wrangler` 再依次执行那三条。
 **一台 `--persist-to` 只能跑一台 dev**：多台共用 `.wrangler/state` 会把 workerd 跑崩（本地实测连刷 `Workers runtime crashed unexpectedly`，请求全超时），负例套件的脚本头里写了这个约束和跑法。
-起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，三个 check 脚本都吃这个变量。
+起 dev 前确认端口只有一个监听：`netstat -ano | grep 8787.*LISTENING`，两个 workerd 同时绑会把请求挂成超时而不是报错。8787/8788 被别的项目占过时，用 `BBS_BASE=http://127.0.0.1:8793 npm run check:local` 换端口，五个 check 脚本都吃这个变量（本轮实测跑在 8793）。
+审核台的本地口令是 `wrangler.json` 里的占位值 `local-only-admin-key-not-a-real-secret`，**线上必须在 Cloudflare 后台配一条真的强随机 `ADMIN_KEY`**（本机不代配、也不经对话）。没配、或还是占位值时 `/admin` 整站返回 503 并说明原因，前台读帖不受影响；缺 `AUTH_SALT` 同样关（登录失败要按 `ip_hash` 计窗口，没盐就只能记裸 IP 的无盐哈希，那不如不记）。
 三套 fixture 的 `id` 都写死了（只读 1–4、注入 5–8、写入负例 900，`check-write.mjs` 自己播种 7000+）：靠自增分区间的话，跑的先后顺序一变，两边就都错得莫名其妙——注入套件曾经因此全线 404。
 
 手工发一条帖验中文（curl 会把中文发成 cp936，原因见 M-B0 记录）：
@@ -122,6 +136,27 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3 实测记录（2026-12-04，本地）
+
+工具链同上（`wrangler 4.170.0` / `workerd 1.20261129.1` / `typescript 5.9.3`），dev 跑在 **8793**。
+
+- **断言**：`check:local` **80 / 0**、`check:injection` **41 / 0**、`check:write` **122 / 0**、`check:lexicon` **61 / 0**、`check:admin` **115 / 0**，合计 **419 条**。`npx tsc --noEmit` 干净。词表漂移检查 `npm run lexicon:check` 输出「deny/priority/lexicon-data 三份产物都与词表一致」+「自查通过：站点自己的内容和代码里没有一条词表命中」，另外列出 README 里提到但**不计误伤**的四条：炸药、出售炸药、疫情、代理。
+- **扫描只在提交时跑一次，命中随那条 INSERT 落库**：`src/write.ts` 在额度判断之后调 `scanSubmission(title, body)`，把 `flags`（`{"d":[…],"p":[…],"x":1}`）和 `flag_level`（0/1/2）跟其他列一起写。所以写路径**仍然是 2 次 D1 调用**，没有为了扫词多开一次读；没命中时 `flags` 存 NULL 而不是 `'{}'`，因为这列记的是命中、不是长度。被限流挡掉的提交不白花这点 CPU。
+- **扫描 CPU（`check:lexicon` 自己打印的实测）**：最坏窗口（8000 字符、命中铺满）**0.61 ms/次**，8000 字符正常中文 **0.04 ms/次**，一句话长度 **0.000 ms/次**——离 Free 档 10 ms 还有一整个数量级。已知的规范化缺口也断言了：全角化照样命中（NFKC 后同形），零宽字符把词面拆开则**不命中**（不做逐字符剥离，记为已知缺口）。
+- **排序断言差点是假的（本轮最值钱的教训）**：`check-admin` 第一版按「重词 → 优先 → 干净」的顺序提交，于是「按提交时间排」和「按 flags 排」得到同一个序列——把 `ORDER BY flag_level DESC` 改坏之后，三条排序断言**依然全绿**。改成按逆序提交（干净先、重词最后）之后，同一处破坏立刻炸出 2 条失败。**一条永远为真的断言比没有断言更坏**：它把「这块没测」伪装成「这块过了」。
+- **跑出来的四条真缺陷**：
+  1. **回帖被 `e=empty` 全数打回**：`handleSubmit` 无条件要求标题，而帖子页的回帖表单**根本没有 title 字段**。真实表单发不出去，测试却因为默认带了标题而全绿——**测的是接口的形状，不是页面的形状**。改成按 `intent` 分流（`check-write` 因此从 114 涨到 122 条，现在走的是页面真字段）。
+  2. **审核台把时间渲染成裸 ISO**：卡片和「最近处理」直接吐 `2026-12-03T18:29:00.317Z`。站里一律是 UTC+8（`src/pages.ts` 的 `fmt()`），前台已经这么显示，后台却另来一套 → 改用同一个 `fmt()` 并保留 `datetime` 属性。这条是**实拍**发现的，DOM 断言当时全绿；补了两条回归断言（板块名 + 时间形状）。
+  3. **「全板块」渲染成空链接**：`names.get(id) ?? id ?? '全板块'` 在 `id === ''` 时取到空串——空串不是 nullish，兜底永远走不到。写成 `id === '' ? '全板块' : (names.get(id) ?? id)`。同类问题：板块过滤器原来显示 `tea` 而不是「茶馆」，审核人看的是名字不是主键。
+  4. **`check-admin` 首版 102 通过 / 11 失败**，三条是脚本自己的错：取 row id 的查询漏了 `status='pending'`，把播种的已过审地板帖当成待审目标（于是「跨源那一下没改变状态」也假失败）；只读 fixture 的 pending 行没扫掉，卡片数变成 8；回执断言忘了带 `done=`。
+- **`/admin` 的边界（都写在 `src/admin.ts` 头部注释里，不散到路由文件）**：唯一的秘密是 `ADMIN_KEY`；会话 cookie 是 `过期时刻.HMAC(ADMIN_KEY,'admin|'+过期时刻)`，**不含口令也不含 AUTH_SALT**，8 小时过期、`Path=/admin`（对 `/submit` 和前台路径一律不发），改口令即让所有已发 cookie 失效。口令比的是 sha256 摘要 + `constantTimeEqual`，不是原文。未登录给 **401** 而不是 200 的登录页，且页面上**一个待审字节都没有**——队列标题本身就是别人还没公开的话。限流 5 次失败 / 15 分钟按 `ip_hash` 计，**被挡住的那次不再写 `mod_log`**，否则脚本能把这张表灌满；限流只按来源，不牵连别的 IP。CSRF 三样：`SameSite=Strict`、CSP `form-action 'self'`、有 `Origin`/`Referer` 时比 host（没有就放行，否则老浏览器和命令行自测都被锁门外）。
+- **审核台不渲染 Markdown**：正文以 `esc()` 之后的原文呈现（`white-space: pre-wrap`）。审核人要看的是作者到底提交了什么；渲染过的话，一段能骗过前台的 HTML 在后台会先咬审核人一口。命中词按切片包 `<mark>`，标记不会被原文里的尖括号带跑。命中**只排序、只高亮**，队列里没有「按词表拒绝」这个按钮。
+- **D1 次数数得过来**：一次队列视图 = 3 次调用（队列 `batch()` 打包列表+COUNT、统计 `batch()`、最近处理），一次动作 = 1 次 `batch()`（状态迁移 + 回复所在楼的 `reply_count`/`last_reply_at` 结算 + `mod_log` 一行）。Free 档每次调用 50 次的额度用掉 3 次。
+- **老数据不回填**：M-B2 期间提交的 pending 行没有扫过，`flag_level` 留在 0，队列尾部。重扫一遍等于把「别人语境的词表」追加判定到已经人工看过的位置上——人工看过就是看过，这条写进 `0003_flags.sql` 的注释。
+- **`0003_flags.sql` 只能跑一次**：SQLite 没有 `ADD COLUMN IF NOT EXISTS`，重跑报 `duplicate column name`。故意不写幂等版本——幂等分支会把「跑没跑过」这件事藏起来。本地重来直接删 `.wrangler/state`。而 `rm -rf .wrangler` 在 dev 还在跑时报 `Device or resource busy`（cache/d1/kv/r2/observability 那几个 sqlite 被 workerd 占着）并且会把 server 弄死；正确顺序是先杀进程树（`Get-CimInstance Win32_Process -Filter "Name='workerd.exe'"` 看父 PID）再删。
+- **实拍**：in-app Browser 走通「口令进 → 队列（重词卡片排在最前、命中词高亮、chip 写着撞了几个词、每条三个动作）→ 处理一条 → 前台出现它 → 退出」。截图没有落盘（`docs/assets/` 里只有 M-B1 那 6 张），所以这一条只是过程记录，不是产物。
+- **M-B3 没做的**：自动过审开关、举报入口（`reports` 表建好了但没入口）、作者删自己的帖（访客 cookie 已经预留了身份）、页脚免责声明。这些等你说，我不自己加。
 
 ## M-B2 实测记录（2026-12-04，本地）
 
@@ -166,7 +201,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **转义与链接**：`<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`![图](…)` 全部变成可见文字；`javascript:` 链接没有生成 href；唯一的 https 链接带 `rel="nofollow ugc noopener"`。
 - **canonical 形状**：带 slug 的帖子 `/post/1` 的 canonical 指向 `/log/log-format`，论坛帖用 `/post/<id>`；sitemap 里两者与之一致。
 - **SQL 字面量不解释 `\n`**：`'一行\n两行'` 会把反斜杠 n 真存进库。演示数据要多行，就得在引号里直接换行。
-- **`/log` 迁移现状**：`node scripts/import-logs.mjs` 的真实输出是「扫描 1 个文件 → 导入 0 篇 → 跳过 `2026-12-03-log-format.md`：status=draft」。**作品集现在没有已发布文章可搬**，所以 `0003_import_logs.sql` 不提交；M-B4 前那篇若还是 draft，`/log/*` 的 301 只能先指向板块页。
+- **`/log` 迁移现状**：`node scripts/import-logs.mjs` 的真实输出是「扫描 1 个文件 → 导入 0 篇 → 跳过 `2026-12-03-log-format.md`：status=draft」。**作品集现在没有已发布文章可搬**，所以 `0004_import_logs.sql` 不提交；M-B4 前那篇若还是 draft，`/log/*` 的 301 只能先指向板块页。
 - **实拍**：无头 Edge 158.0.4370.45 + CDP，`document.fonts.status = loaded`，1280×900 与 390×844 两档共 6 张，落在 `docs/assets/m-b1-*.png`。390 档没有横向溢出，代码块自己横滚。
 
 ## 注入面实测（2026-12-04，本地）
@@ -182,11 +217,11 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 
 上游是 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)，**MIT**，钉在 commit `68a595f`（`main`，提交时间 2026-11-07T08:04:32Z，抓取于 2026-12-04；4425 star，仓库 578 KB）。格式就是 UTF-8 一行一词，README 自己建议 DFA / Trie 匹配。产物由 `node scripts/import-lexicon.mjs` 生成（要 `gh` CLI：本机 node 的 fetch 不走代理，gh 走），上游 MIT 原文留在 `lexicon/LICENSE.upstream.txt`。
 
-- **只吃 13 张分类小表**（并集去重 3775 条），落定 **deny 1119 / priority 2519**。大表一律不吃，理由都是实测的：零时-Tencent 去重 41789 条里有 **465 个单字**、1069 条带空格或通配，还有「边防」这种常用词；网易前端 7746 条里 43 个单字；非法网址 14594 条全是域名 URL——链接规则已经管这块；GFW补充 6171 条。**微信输入法内置词库 26.11.7** 去重 13363 条、简繁成对、是最新的一手，但与我们这 13 表只重合 **86 条**，以后要扩覆盖就从它补，不要拿零时补。
+- **只吃 13 张分类小表**（并集去重 3775 条），落定 **deny 1119 / priority 2517 / allow 3**。大表一律不吃，理由都是实测的：零时-Tencent 去重 41789 条里有 **465 个单字**、1069 条带空格或通配，还有「边防」这种常用词；网易前端 7746 条里 43 个单字；非法网址 14594 条全是域名 URL——链接规则已经管这块；GFW补充 6171 条。**微信输入法内置词库 26.11.7** 去重 13363 条、简繁成对、是最新的一手，但与我们这 13 表只重合 **86 条**，以后要扩覆盖就从它补，不要拿零时补。
 - **分桶**：deny = 色情 / 暴恐 / 涉枪涉爆（个人站上没有正当出现场景）；priority = 政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他。**政治类一律不判负**——先审后放已经兜住风险，命中只代表「我先看一眼」，不代表「这条不能发」；这条线不该由一张别人的词表替站点决定。
 - **噪声规则**（每一项挡掉多少，脚本会打成表格）：单字丢、含空格/通配/冒号/括号/斜杠的复合模式丢（如 `出售炸药 电话`）、纯数字丢、跨表重复丢、同表重复丢。
 - **拼音缩写必须卡词边界**（这条最费手）：第一版按纯子串匹配，自查本仓库 24 个源文件就命中 12 个词——`www`、`js`、`sm`、`av`、`bt`、`rfa`、`ma`、`ly` 全是拼音首字母式条目，加上「网络」「复制」「限量」。改法是：纯字母且 ≤3 个字符的条目一律丢（光「其他词库」就丢 18 条），≥4 个字符的加 `~` 前缀，**匹配器要按词边界处理带 `~` 的词**。补完规则、再用 `allow.txt` 摘掉那三个中文误伤之后，同一轮自查 **命中 0 个词**。
-- **体积**：deny 14.9 KB + priority 27.9 KB，跟着 Functions bundle 走；不占 D1 额度、不在请求里联网。10 ms CPU 预算下，匹配要在 isolate 里把词表编成 DFA 一次并缓存，且扫描要设长度上限。
+- **体积**（`ls -l` 的真实字节数）：`lexicon/deny.txt` 14 860、`lexicon/priority.txt` 27 842、`lexicon/allow.txt` 402；编译进 bundle 的 `src/lexicon-data.ts` 49 873。跟着 Functions 代码走，不占 D1 额度、不在请求里联网。10 ms CPU 预算下，词表在 isolate 里编成 trie 一次并缓存，扫描长度设上限（`SCAN_LIMIT = 8000`），超限部分照常入库、只在 flags 里记一个 `x:1`。实测最坏输入 **0.61 ms/次**，见下面的 M-B3 记录。
 - 上游的 `Organized/`「整理版」目录现在是空的（`政治类型.txt` 只有 1 字节，README 写「即将迎来重大更新」）；`ThirdPartyCompatibleFormats/TrChat/SensitiveLexicon.json` 是 `{lastUpdateDate:"2025-07-25", words:[…]}` 的扁平表、没分类，都不采用。
 - **还没做的**：简繁互通（上游个别表自带繁体对，我们不做转换）、`法1轮2功` 这类字符插入混淆（靠匹配器的规范化，M-B3 定口径）、以及 `allow.txt` 的长期维护——词表是别人的语境，站是我的语境，误伤只会随内容增多而冒出来，所以自查脚本要定期重跑，命中数不是 0 就是提示。
 
@@ -198,7 +233,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B1 | 只读论坛：三层页面 SSR、把 `/log` 文章灌进 D1、RSS/sitemap/404 | 完成（本地，未推）。`/log` 灌数据这步没东西可搬，见上面的实测 |
 | M-B1+ | 注入面扫描：HTML / XML / 响应头三条输出路径 | 完成（本地，未推）。41 条断言，修掉 C0 进 RSS 这一条 |
 | M-B2 | 写入与防刷：发帖/回帖（昵称可留空即「匿名」）、Turnstile、蜜罐、三维度滑动窗口、`pending` 每日上限、楼主 cookie | 完成（本地，未推）。114 条写入断言 + 15 条负例，修掉蜜罐反向、只读板块绕过、匿名共用昵称桶、最小间隔取错基准四条 |
-| M-B3 | 审核台 `/admin`：待审队列、通过/驳回/删除、敏感词、mod_log、举报 | 未开始。词库已 vendor（deny 1119 / priority 2519 / allow 见上节），剩下的是 DFA 匹配器 + 命中写进同一条 INSERT 的 flags 列 + 队列排序高亮 |
+| M-B3 | 审核台 `/admin`：待审队列按 flags 排序 + 命中高亮、通过/驳回/删除写进 mod_log、提交时扫词落 flags | 完成（本地，未推）。词库 deny 1119 / priority 2517 / allow 3，匹配器 61 条 + 审核台 115 条断言；写路径仍 2 次 D1，最坏扫描 0.61 ms。**举报入口没做**（`reports` 表在，入口等你说） |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
@@ -211,7 +246,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - 链接最多 2 条，`rel="nofollow ugc noopener"`；只放 `^https?://`（HTML 实体写法在 marked 解完实体后照样被挡）；不许图片、不许 iframe（CSP 也拦着）。
 - CSP `default-src 'none'`，只放开 challenges.cloudflare.com 的脚本与框架；`form-action 'self'`。静态侧写在 `_headers`，函数侧写在 `src/render.ts`，两份保持一致（`_headers` 管不到 Functions）。
 - **写入路径的边界（M-B2 落地版）**：`POST /submit` 只认 POST（其余 405 + `Allow: POST`）；`Content-Type` 不是 urlencoded → 415；体超 256 KB → 413；返回值一律走 303 + 固定错误码表，用户可控文本不进 HTML、也不回显。蜜罐命中当「成功」处理（假回执，不落库），超限是明确拒绝而不是截断放行。CSRF 靠三样：CSP `form-action 'self'`、cookie `SameSite=Lax`（跨站 POST 带不上）、以及签名 cookie 本身只授予「这是我发过的」而不是任何权限；没有再叠一层 `Origin` 校验——它能挡的东西这三样已经挡了。
-- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（M-B3 要靠它认作者）。
+- **审核台的边界（M-B3 落地版）**：`ADMIN_KEY` 没配或还是占位值 → `/admin` 全站 503，前台读帖不受影响（原因只 `console.warn`，页面上不写缺了哪个变量）。会话是 `ADMIN_KEY` 签的 HMAC，不含口令也不含 `AUTH_SALT`，`Path=/admin` + `HttpOnly` + `SameSite=Strict` + https 下 `Secure`，8 小时；未登录 401 且不含任何待审字节；动作只吃 urlencoded（>8 KB → 415）并校验 `action`/`kind`/`id` 三个枚举与形状，非法参数退回 `?e=bad`，不进 SQL 也不进 HTML。`mod_log` 记动作和 `ip_hash`，不记原始 IP。审核页一律 `Cache-Control: no-store` + `X-Robots-Tag: noindex, nofollow` + `<meta name="robots">`（`adminHtml()` 统一带，不靠调用方记得传）。
+- 不存原始 IP、不存明文楼主凭据，两者都是加盐 sha256，IP 哈希与昵称哈希按 UTC 日滚动，访客 cookie 的 HMAC 签名不滚（要靠它让作者删自己的帖，这条还没做）。
 - `AUTH_SALT` 没配就拒绝写入，而不是退化成固定盐。
 - **不做浏览器指纹**。它要发帖页跑采集脚本（放弃零 JS），是「标识」而不是「锁定」（脚本农场随机化即废，抗指纹浏览器让正常访客彼此雷同），而且设备标识放在自己域名下的公开站上还得额外写隐私说明。防重复冲击靠 Turnstile + 按 IP 哈希 / 昵称 / 服务端签名 cookie 三个维度的滑动窗口，外加 `pending` 每 IP 每日上限——因为先审后放决定了冲击波灌不满站点、只会灌满待审队列和 D1 的 10 万行写/天。
 - UA、`sec-ch-ua`、`Accept-Language` 这类**服务端本来就看得到的头**可以哈希成一个软权重，只用来调低限流阈值，不用于识别身份；不为此加一行 JS。
@@ -219,5 +255,6 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 ## 已知代价 / 没定的事
 
 - `fusion-pixel-12px-mono-zh_hans.woff2` 是 **689 KB**（实测文件大小）。VT323 和 JetBrains Mono 都没有中文字形，中文只能靠它；子集化（按常用字裁）值得做，但会牺牲生僻字，先按原样上线。
-- 先审后放的直接后果是「你没看到 = 论坛是空的」。是否给自己的昵称开自动过审，M-B3 里作为开关实现，默认全审。
+- 先审后放的直接后果是「你没看到 = 论坛是空的」。自动过审开关**没做**：它要先有「这个昵称是我」的可靠身份（访客 cookie 那条链路还没接完），否则等于给任何署名叫某名的人开后门。现在 `settings` 表里留着位置，默认全审。
+- 审核台是「一个人看队列」的设计：没有角色、没有批量操作、没有撤回。真到需要多人或撤销时再改，现在加等于猜需求。
 - 挂在你个人域名下的公开可写站，页脚免责声明 + 举报入口是必需项，不是装饰。

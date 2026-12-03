@@ -13,6 +13,7 @@ import type { Env } from './env';
 import type { WriteCtx } from './pages';
 import { noticeHtml } from './pages';
 import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
+import { flagsJson, scan, scanSubmission } from './lexicon';
 import {
   authorHash,
   clientIp,
@@ -199,11 +200,13 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     return redirect(`${back}?e=turnstile`);
   }
 
-  const title = cleanOneLine(form.get('title') ?? '');
+  // 回帖表单根本没有 title 字段（帖子页只给 body），所以标题只在新帖时必填。
+  // 这里原来无条件 `!title`，真实表单的回帖全被打回 e=empty——测试因为默认带了标题，没测出来。
+  const title = intent === 'post' ? cleanOneLine(form.get('title') ?? '') : '';
   const bodyRaw = form.get('body') ?? '';
   const body = cleanBody(bodyRaw);
   const nick = cleanOneLine(form.get('nick') ?? '');
-  if (!title || !body) return redirect(`${back}?e=empty`);
+  if (!body || (intent === 'post' && !title)) return redirect(`${back}?e=empty`);
   if (len(title) > LIMITS.titleMax) return redirect(`${back}?e=long`);
   if (len(body) > LIMITS.bodyMax) return redirect(`${back}?e=long`);
   if (nick && len(nick) > LIMITS.nickMax) return redirect(`${back}?e=long`);
@@ -258,15 +261,22 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   if (c.ip_pending >= LIMITS.ipPendingDay) return redirect(`${back}?e=queue`);
   if (nick && c.nick_day >= LIMITS.nickDay) return redirect(`${back}?e=daily`);
 
-  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at)
-                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 'pending', ?8)`;
-  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)`;
+  // 词库在这里扫最后一次就完事：命中随这条 INSERT 一起落库，所以每次提交仍然只有两条 D1 查询
+  // （一条读额度、一条写）。放在额度判断之后，被挡掉的提交不白花这点 CPU。
+  // 命中不改变任何返回值——过不过审由人看，见 README「审核词库从哪来」。
+  const hit = intent === 'post' ? scanSubmission(title, body) : scan(body);
+  const flags = flagsJson(hit);
+  const flagLevel = hit.level;
+
+  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, flags, flag_level)
+                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)`;
+  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, flags, flag_level)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8, ?9)`;
 
   if (intent === 'post') {
-    await env.BBS_DB.prepare(postSql).bind(boardId, title, body, shownNick, aHash, ipH, nickH, nowIso).run();
+    await env.BBS_DB.prepare(postSql).bind(boardId, title, body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel).run();
   } else {
-    await env.BBS_DB.prepare(replySql).bind(Number(targetId), body, shownNick, aHash, ipH, nickH, nowIso).run();
+    await env.BBS_DB.prepare(replySql).bind(Number(targetId), body, shownNick, aHash, ipH, nickH, nowIso, flags, flagLevel).run();
   }
 
   const targetUrl = intent === 'post' ? `/b/${boardId}` : c.target_slug ? `/log/${c.target_slug}` : `/post/${targetId}`;

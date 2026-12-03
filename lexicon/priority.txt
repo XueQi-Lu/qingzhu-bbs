@@ -24,7 +24,6 @@
 ~creaders
 ~dafa
 ~dalai
-~df'd
 ~dfdz
 ~dick
 ~dizhi
@@ -49,7 +48,6 @@
 ~ip17908
 ~jiangdongriji
 ~jieyan
-~key_text
 ~l2590803027
 ~lasa
 ~lihongzhi

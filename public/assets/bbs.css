@@ -528,3 +528,114 @@ h2 {
 .write .notice {
   margin: 1rem 1.1rem 0;
 }
+
+/* ── 审核台（M-B3）：只在 /admin 出现，沿用同一套黑白与等宽口径 ── */
+.qcard {
+  margin: 1.1rem 0;
+  padding: 0.8rem 1rem 1rem;
+  border: 1px solid var(--line);
+  background: var(--ash);
+}
+
+.qcard.l2 {
+  border-color: var(--paper);
+}
+
+.qcard.l1 {
+  border-color: var(--dim);
+}
+
+.qhead {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.qbody {
+  margin: 0.5rem 0 0.9rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 2px solid var(--faint);
+  background: var(--smoke);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+
+/* 命中词：反白而不是上色，黑白站里这是唯一够响又不破坏基调的手段。 */
+mark {
+  background: var(--paper);
+  color: var(--void);
+  padding: 0 0.15em;
+}
+
+.chips {
+  margin: 0.3rem 0 0;
+  font-size: 0.78rem;
+}
+
+.chip {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  font-size: 0.72rem;
+}
+
+.chip.d {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--void);
+}
+
+.term {
+  display: inline-block;
+  margin: 0.1rem 0.25rem 0 0;
+  font-size: 0.74rem;
+  color: var(--dim);
+}
+
+.filters {
+  margin: 0.45rem 0;
+  font-size: 0.8rem;
+}
+
+.filters a {
+  margin-right: 0.6rem;
+  color: var(--dim);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--faint);
+}
+
+.filters a.on {
+  color: var(--paper);
+  border-bottom: 1px solid var(--paper);
+}
+
+.actbar {
+  margin: 0.7rem 0 0;
+}
+
+.actbar p {
+  margin: 0;
+}
+
+.btn {
+  margin-right: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--void);
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--paper);
+  color: var(--void);
+}
+
+.btn.approve {
+  border-color: var(--paper);
+}

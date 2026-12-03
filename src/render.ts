@@ -27,9 +27,11 @@ export interface PageInput {
   description?: string;
   path: string;
   body: string;
+  /** 审核台不给索引：robots 头之外再补一条 meta，防止将来换托管把响应头丢了。 */
+  noindex?: boolean;
 }
 
-export function page({ title, description, path, body }: PageInput): string {
+export function page({ title, description, path, body, noindex }: PageInput): string {
   const canonical = `https://bbs.luxueqi.cc.cd${path.startsWith('/') ? path : `/${path}`}`;
   return `<!doctype html>
 <html lang="zh-CN">
@@ -38,6 +40,7 @@ export function page({ title, description, path, body }: PageInput): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 ${description ? `<meta name="description" content="${esc(description)}">` : ''}
+${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <link rel="canonical" href="${esc(canonical)}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:url" content="${esc(canonical)}">
@@ -137,6 +140,14 @@ export function notFound(path: string): Response {
     }),
     404,
   );
+}
+
+/**
+ * 审核台专用：no-store（队列里有待审内容，任何中间缓存都不该留）+ X-Robots-Tag。
+ * 不复用 html() 的默认缓存策略，也不靠调用方每次记得传 extra。
+ */
+export function adminHtml(body: string, status = 200, extra: HeadersInit = {}): Response {
+  return html(body, status, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', ...extra });
 }
 
 /**

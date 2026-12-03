@@ -7,16 +7,19 @@
   "scripts": {
     "dev": "wrangler pages dev --persist-to .wrangler/state --port 8787",
     "typecheck": "tsc --noEmit",
-    "db:apply:local": "wrangler d1 execute bbs-local --local --file=./migrations/0001_init.sql",
-    "db:apply:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql",
-    "db:reset:local": "rm -rf .wrangler && npm run db:apply:local && wrangler d1 execute bbs-local --local --file=./migrations/0002_boards.sql",
+    "db:migrate:local": "wrangler d1 execute bbs-local --local --file=./migrations/0001_init.sql && wrangler d1 execute bbs-local --local --file=./migrations/0002_boards.sql && wrangler d1 execute bbs-local --local --file=./migrations/0003_flags.sql",
+    "db:migrate:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql && wrangler d1 execute bbs --remote --file=./migrations/0002_boards.sql && wrangler d1 execute bbs --remote --file=./migrations/0003_flags.sql",
+    "db:reset:local": "rm -rf .wrangler && npm run db:migrate:local",
     "db:fixture:local": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql",
     "db:fixture:injection": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-injection.sql",
     "db:fixture:write": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-write.sql",
     "check:local": "node scripts/check-readonly.mjs",
     "check:injection": "node scripts/check-injection.mjs",
     "check:write": "node scripts/check-write.mjs",
-    "lexicon:import": "node scripts/import-lexicon.mjs"
+    "check:admin": "node scripts/check-admin.mjs",
+    "lexicon:import": "node scripts/import-lexicon.mjs",
+    "check:lexicon": "node scripts/check-lexicon.mjs",
+    "lexicon:check": "node scripts/import-lexicon.mjs --check"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

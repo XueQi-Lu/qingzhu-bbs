@@ -12,6 +12,7 @@
   "vars": {
     "TURNSTILE_SITEKEY": "1x00000000000000000000AA",
     "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA",
-    "AUTH_SALT": "local-dev-only-insecure-salt"
+    "AUTH_SALT": "local-dev-only-insecure-salt",
+    "ADMIN_KEY": "local-only-admin-key-not-a-real-secret"
   }
 }

@@ -25,12 +25,21 @@ export function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
 }
 
-async function hmacHex(secret: string, input: string): Promise<string> {
+/** 签名口令：审核台会话也用它（密钥不同，见 admin.ts 的注释）。 */
+export async function hmacHex(secret: string, input: string): Promise<string> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',
   ]);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(input));
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** 定长比较：长度相同、逐字符比时间会漏出差异，成本又几乎为零。访客 cookie 和审核台 cookie 都走这里。 */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 export const VISITOR_COOKIE = 'bbs_vid';
@@ -53,12 +62,9 @@ export async function verifyVisitor(salt: string, raw: string | null): Promise<s
   const id = raw.slice(0, at);
   const mac = raw.slice(at + 1);
   if (!/^[0-9a-f]{32}$/.test(id) || !/^[0-9a-f]{64}$/.test(mac)) return null;
-  // 定长比较，不走 ===（长度相同、逐字符比时间会漏出差异，成本又几乎为零）。
+  // 定长比较，见 constantTimeEqual。
   const expected = await hmacHex(salt, id);
-  if (mac.length !== expected.length) return null;
-  let diff = 0;
-  for (let i = 0; i < mac.length; i += 1) diff |= mac.charCodeAt(i) ^ expected.charCodeAt(i);
-  return diff === 0 ? id : null;
+  return constantTimeEqual(mac, expected) ? id : null;
 }
 
 /** 楼主身份哈希：不按天滚，M-B3 要靠它让作者删自己的帖。 */

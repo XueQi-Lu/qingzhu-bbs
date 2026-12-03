@@ -4,4 +4,4 @@ dist/
 .DS_Store
 *.log
 # scripts/import-logs.mjs 的产物：内容取决于作品集当时有哪些已发布文章，不入库
-migrations/0003_import_logs.sql
+migrations/0004_import_logs.sql

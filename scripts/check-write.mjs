@@ -60,12 +60,14 @@ const S = {
   honeypot: 14, noToken: 15, emptyToken: 16, longToken: 17,
   tooFast: 18, stale: 19, noTitle: 20, longTitle: 21, longNick: 22,
   replyHappy: 23, replyLogSlug: 24, anonNoNickBucket: 25, forgedCookie: 26, cookieReuse: 37, cjkBig: 27,
+  replyShape: 48, replyEmptyBody: 49, postShape: 50,
   ipHour: 31, ipDay: 32, queue: 33, nickDay: 34, visitorDay: 35, minInterval: 36,
   unknownBoard: 41, lockedBoard: 42, replyPendingPost: 43, replyNoPost: 44, replyLockedBoard: 45, badBoard: 47,
 };
 const EXPECT = new Map([
   [S.happyThread, 1], [S.cleanTitle, 1], [S.xssBody, 1], [S.forgedCookie, 1], [S.cookieReuse, 1],
-  [S.replyHappy, 1], [S.replyLogSlug, 1], [S.anonNoNickBucket, 1], [S.cjkBig, 1],
+  [S.replyHappy, 1], [S.replyLogSlug, 1], [S.anonNoNickBucket, 1], [S.cjkBig, 1], [S.replyShape, 1], [S.postShape, 1],
+  [S.replyEmptyBody, 0],
   [S.honeypot, 0], [S.noToken, 0], [S.emptyToken, 0], [S.longToken, 0], [S.tooFast, 0], [S.stale, 0],
   [S.noTitle, 0], [S.longTitle, 0], [S.longNick, 0], [S.unknownBoard, 0], [S.lockedBoard, 0], [S.badBoard, 0],
   [S.replyPendingPost, 0], [S.replyNoPost, 0], [S.replyLockedBoard, 0],
@@ -74,15 +76,14 @@ const EXPECT = new Map([
 
 // ---------------------------------------------------------------- HTTP
 async function submit(fields, { ip, cookie = '' } = {}) {
-  const body = new URLSearchParams({
-    intent: 'post',
-    board: 'tea',
-    title: '写入验收默认标题',
-    body: '写入验收默认正文。',
-    _t: String(NOW_TS() - 60),
-    'cf-turnstile-response': TOKEN,
-    ...fields,
-  });
+  const intent = fields.intent ?? 'post';
+  const common = { _t: String(NOW_TS() - 60), 'cf-turnstile-response': TOKEN };
+  // 基础字段照真实表单的形状拼：回帖表单只有 body/post，**没有 title**。
+  // 旧版无论什么 intent 都默认带一个标题，正好把「回帖被当成缺标题」这条缺陷遮住了。
+  const base = intent === 'reply'
+    ? { intent: 'reply', body: '写入验收默认正文。', ...common }
+    : { intent: 'post', board: 'tea', title: '写入验收默认标题', body: '写入验收默认正文。', ...common };
+  const body = new URLSearchParams({ ...base, ...fields });
   // 传 null 表示「这个字段干脆不发」，和发空串是两条不同的路径。
   for (const [k, v] of Object.entries(fields)) if (v === null) body.delete(k);
   const res = await fetch(BASE + '/submit', {
@@ -95,6 +96,11 @@ async function submit(fields, { ip, cookie = '' } = {}) {
     },
     body: body.toString(),
   });
+  return { ...prg(res), res };
+}
+
+/** 303 + ?e=<码> / ?done=1 是端点唯一的反馈通道，这里统一拆出来。 */
+function prg(res) {
   const loc = res.headers.get('location') ?? '';
   let code = '';
   let path = '';
@@ -105,7 +111,37 @@ async function submit(fields, { ip, cookie = '' } = {}) {
   } catch {
     /* Location 缺失或畸形，交给下面的断言判负 */
   }
-  return { status: res.status, loc, path, code, cookies: res.headers.getSetCookie?.() ?? [], res };
+  return { status: res.status, loc, path, code, cookies: res.headers.getSetCookie?.() ?? [] };
+}
+
+/**
+ * 照页面渲染出来的表单提交：字段名从 HTML 里读，不手抄。
+ * 这条专门挡住上一轮那类缺陷——端点要求 title、表单里根本没有 title，两边各说各话还能全绿。
+ * `_t` 填「60 秒前」而不是页面刚给的那一秒，否则正好撞 minAge 的快填判断，测不到后面。
+ */
+async function submitAsRendered(path, values, ip) {
+  const page = await get(path);
+  const form = (page.body.match(/<form method="post" action="\/submit"[\s\S]*?<\/form>/) ?? [''])[0];
+  const names = [];
+  const fields = {};
+  // hidden 字段带着 intent/board/post 的真值，必须照抄；可填字段留空让调用方覆盖。
+  for (const m of form.matchAll(/<[^>]*name="([^"]+)"[^>]*>/g)) {
+    if (names.includes(m[1])) continue;
+    names.push(m[1]);
+    const value = /value="([^"]*)"/.exec(m[0]);
+    fields[m[1]] = value ? value[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'") : '';
+  }
+  Object.assign(fields, values);
+  fields._t = String(NOW_TS() - 60);
+  // Turnstile 的响应字段是 JS 注入的，HTML 里根本没有；真人提交一定带，所以照补。
+  fields['cf-turnstile-response'] = TOKEN;
+  const res = await fetch(BASE + '/submit', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': ip },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return { ...prg(res), names, res };
 }
 
 async function get(path) {
@@ -252,6 +288,8 @@ console.log('\n内容校验 / 目标合法性');
   // 表单声明一个开放板块，帖子其实落在只读板块：只认帖子自己的板块才算堵住这条绕过。
   const lockedReply = await submit({ intent: 'reply', post: '900', board: 'tea', body: '绕过只读板块的回帖' }, { ip: ipOf(S.replyLockedBoard) });
   check('回帖看帖子所在板块，不信表单里的 board', lockedReply.code === 'locked', lockedReply.code);
+  const replyEmpty = await submit({ intent: 'reply', post: '2', body: '' }, { ip: ipOf(S.replyEmptyBody) });
+  check('回帖空正文 → e=empty', replyEmpty.code === 'empty', replyEmpty.code);
 }
 
 // ---------------------------------------------------------------- 放行类
@@ -287,6 +325,15 @@ let happyAuthorHash = '';
 
   const logReply = await submit({ intent: 'reply', post: '1', board: 'log', body: LOG_REPLY_MARK }, { ip: ipOf(S.replyLogSlug) });
   check('log 板块的帖子跳 /log/<slug>（保住作品集原地址）', logReply.path === '/log/log-format' && logReply.code === 'done', `${logReply.path} ${logReply.code}`);
+
+  // 上面几条都是脚本自己挑字段。这两条改成从页面 HTML 里读字段名再提交：
+  // 端点要求什么、表单给了什么，对不上就该在这里红，而不是等真实用户回帖失败。
+  const shapeReply = await submitAsRendered('/post/2', { body: '按 /post/2 渲染出的表单回帖' }, ipOf(S.replyShape));
+  check('表单形状：回帖字段里没有 title', shapeReply.names.length > 0 && !shapeReply.names.includes('title'), shapeReply.names.join(','));
+  check('表单形状：照页面原样回帖能过（不再被 title 必填挡住）', shapeReply.code === 'done', `${shapeReply.status} ${shapeReply.code || shapeReply.loc}`);
+  const shapePost = await submitAsRendered('/b/tea', { title: '按 /b/tea 渲染出的表单发帖', body: '字段名从 HTML 读出来，不手抄。' }, ipOf(S.postShape));
+  check('表单形状：发帖带齐 intent/board/title/body/_hp/_t', ['intent', 'board', 'title', 'body', '_hp', '_t'].every((f) => shapePost.names.includes(f)), shapePost.names.join(','));
+  check('表单形状：照页面原样发帖能过', shapePost.code === 'done', `${shapePost.status} ${shapePost.code || shapePost.loc}`);
 
   const anon = await submit({ nick: '', title: '写入验收匿名不占昵称桶', body: '匿名帖不该共用「匿名」这个昵称桶。' }, { ip: ipOf(S.anonNoNickBucket) });
   check('匿名提交成功', anon.code === 'done', anon.code);
