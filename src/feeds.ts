@@ -3,7 +3,7 @@ import { threadUrl } from './queries';
 import { esc } from './render';
 
 const ORIGIN = 'https://bbs.luxueqi.cc.cd';
-const SITE = '神雷 BBS · luxueqi';
+const SITE = '小竹峰 BBS · luxueqi';
 
 /**
  * RSS 2.0。列表查询不带正文，所以 description 只有标题与作者——

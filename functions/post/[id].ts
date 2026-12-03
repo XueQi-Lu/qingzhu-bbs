@@ -18,7 +18,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const canonical = threadUrl(thread);
   return html(
     page({
-      title: `${thread.title} · 神雷 BBS`,
+      title: `${thread.title} · 小竹峰 BBS`,
       description: thread.title,
       path: canonical,
       body: threadHtml({ thread, board: board ?? undefined }, await buildWriteCtx(env, request)),

@@ -304,7 +304,7 @@ console.log('\n队列：排序、高亮、过滤');
   check('每级都有可点的三个动作', (all.body.match(/name="action"/g) ?? []).length === 18, String((all.body.match(/name="action"/g) ?? []).length));
   check('每条动作都带 kind 与 id', all.body.includes('name="kind"') && all.body.includes('name="id"'));
   // 上一轮实拍抓到的两类问题：板块过滤把「全板块」渲染成空链接、时间还是裸 ISO。
-  check('板块过滤显示板块名，全板块不是空链接', all.body.includes('>全板块<') && all.body.includes('>茶馆<'), (all.body.match(/class="filters">[\s\S]{0,120}/) ?? [''])[0]);
+  check('板块过滤显示板块名，全板块不是空链接', all.body.includes('>全板块<') && all.body.includes('>静竹轩<'), (all.body.match(/class="filters">[\s\S]{0,120}/) ?? [''])[0]);
   const labels = [...all.body.matchAll(/<time[^>]*>([^<]*)</g)].map((m) => m[1]);
   check('时间按 UTC+8 渲染、不给裸 ISO（与前台同一套 fmt）', labels.length >= 6 && labels.every((s) => /^\d{4}\D\d{1,2}\D\d{1,2}\D\d{2}:\d{2}$/.test(s)), `${labels.length} 个标签，首个：${labels[0] ?? '无'}`);
   check('头部统计与库里一致', all.body.includes('待审 4 帖 / 2 回复'), (all.body.match(/待审 \d+ 帖 \/ \d+ 回复/) ?? [''])[0]);

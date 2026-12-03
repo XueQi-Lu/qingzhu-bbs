@@ -7,5 +7,5 @@ export const onRequest = async ({ env, request }: Ctx): Promise<Response> => {
   if (request.method !== 'GET') return methodNotAllowed('/');
   const boards = await listBoards(env.BBS_DB);
   const recent = await recentThreads(env.BBS_DB, 10);
-  return html(page({ title: '神雷 BBS · 主板', path: '/', body: boardIndexHtml(boards, recent) }));
+  return html(page({ title: '小竹峰 BBS · 主板', path: '/', body: boardIndexHtml(boards, recent) }));
 };

@@ -169,6 +169,7 @@ code {
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 0.78rem;
+  text-align: center;
   padding: 1.2rem 0 2.5rem;
 }
 
@@ -644,6 +645,11 @@ mark {
 
 .foot p + p {
   margin-top: 0.35rem;
+}
+
+.foot-note {
+  max-width: 44rem;
+  line-height: 1.7;
 }
 
 .del {

@@ -23,19 +23,19 @@ async function get(path, method = 'GET') {
   const r = await get('/');
   console.log('\nGET /');
   check('状态 200', r.status === 200, String(r.status));
-  check('板块都在（茶馆/武艺/日志/心法）', ['茶馆', '武艺', '日志', '心法'].every((b) => r.body.includes(b)));
-  check('最新动态含已审帖', r.body.includes('茶馆第一贴'));
+  check('板块都在（静竹轩/武艺/心法/望月台/藏经阁）', ['静竹轩', '武艺', '心法', '望月台', '藏经阁'].every((b) => r.body.includes(b)));
+  check('最新动态含已审帖', r.body.includes('静竹轩第一贴'));
   const nav = (r.body.match(/<nav class="nav">[\s\S]*?<\/nav>/) ?? [''])[0];
   check('顶部只留回草阁，去掉主板/日志/订阅', nav.includes('回草阁') && !nav.includes('>主板<') && !nav.includes('>日志<') && !nav.includes('>订阅<'), nav);
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
-  check('页脚免责在', r.body.includes('主题与图片先审'));
+  check('页脚免责在', r.body.includes('不代表站长立场') && r.body.includes('核实后会删除'));
   check('主页有跑马灯', r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
 }
 
 // ---------------------------------------------------------------- 板块页
-for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch 只算一次查询'], ['log', '日志格式样板']]) {
+for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch 只算一次查询'], ['log', '日志格式样板']]) {
   const r = await get(`/b/${id}`);
   console.log(`\nGET /b/${id}`);
   check('状态 200', r.status === 200, String(r.status));
@@ -60,12 +60,12 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check('有最热/最新切换', tea.body.includes('?sort=hot') && tea.body.includes('>最新</a>'));
   const hot = await get('/b/tea?sort=hot');
   const at = (needle) => hot.body.indexOf(needle);
-  check('置顶在最前', at('茶馆置顶帖') >= 0 && at('茶馆置顶帖') < at('茶馆精华旧帖'), `${at('茶馆置顶帖')} ${at('茶馆精华旧帖')}`);
-  check('最热按回复数', at('茶馆精华旧帖') < at('茶馆第一贴'), `${at('茶馆精华旧帖')} ${at('茶馆第一贴')}`);
+  check('置顶在最前', at('静竹轩置顶帖') >= 0 && at('静竹轩置顶帖') < at('静竹轩精华旧帖'), `${at('静竹轩置顶帖')} ${at('静竹轩精华旧帖')}`);
+  check('最热按回复数', at('静竹轩精华旧帖') < at('静竹轩第一贴'), `${at('静竹轩精华旧帖')} ${at('静竹轩第一贴')}`);
   check('置顶/精华图标在', hot.body.includes('title="置顶"') && hot.body.includes('title="精华"'));
   const newest = await get('/b/tea?sort=new');
   const atNew = (needle) => newest.body.indexOf(needle);
-  check('最新按创建时间', atNew('茶馆最新冷帖') < atNew('茶馆第一贴') && atNew('茶馆第一贴') < atNew('茶馆精华旧帖'), `${atNew('茶馆最新冷帖')} ${atNew('茶馆第一贴')} ${atNew('茶馆精华旧帖')}`);
+  check('最新按创建时间', atNew('静竹轩最新冷帖') < atNew('静竹轩第一贴') && atNew('静竹轩第一贴') < atNew('静竹轩精华旧帖'), `${atNew('静竹轩最新冷帖')} ${atNew('静竹轩第一贴')} ${atNew('静竹轩精华旧帖')}`);
   const p9 = await get('/post/9');
   check('精华帖页面有精华图标', p9.body.includes('title="精华"'));
   const p11 = await get('/post/11');
@@ -87,7 +87,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   const p = await get('/b/tea?p=999');
   check('?p=999 被夹到末页而不是 500', p.status === 200, String(p.status));
   const p0 = await get('/b/tea?p=abc');
-  check('?p=abc 当第 1 页', p0.status === 200 && p0.body.includes('茶馆第一贴'));
+  check('?p=abc 当第 1 页', p0.status === 200 && p0.body.includes('静竹轩第一贴'));
 }
 
 // ---------------------------------------------------------------- 帖子详情
@@ -119,7 +119,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check('状态 200', r.status === 200, String(r.status));
   check('有序列表与表格都渲染', r.body.includes('<ol>') && r.body.includes('<table>'));
   check('标题里 `batch` 被转义成 code', r.body.includes('<code>') || r.body.includes('batch'));
-  check('武艺区的下一贴不跳到茶馆', r.body.includes('下一贴 #13') && !r.body.includes('下一贴 #5'));
+  check('武艺区的下一贴不跳到静竹轩', r.body.includes('下一贴 #13') && !r.body.includes('下一贴 #5'));
 }
 
 {
@@ -146,7 +146,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   check('状态 200', r.status === 200, String(r.status));
   check('Content-Type 是 xml', (r.headers.get('content-type') ?? '').includes('xml'), r.headers.get('content-type') ?? '');
   check('是合法 RSS 外壳', r.body.startsWith('<?xml') && r.body.includes('<rss version="2.0"'));
-  check('含已审帖', r.body.includes('茶馆第一贴'));
+  check('含已审帖', r.body.includes('静竹轩第一贴'));
   check('待审帖不出现', !r.body.includes('这条没过审'));
 }
 
@@ -165,7 +165,7 @@ for (const [id, title] of [['tea', '茶馆第一贴'], ['tech', 'D1 的 batch �
   const r = await get('/nope');
   console.log('\nGET /nope（静态 404.html）');
   check('状态 404', r.status === 404, String(r.status));
-  check('是我们的终端外壳', r.body.includes('神雷'));
+  check('是我们的终端外壳', r.body.includes('小竹峰'));
   const head = await get('/b/tea', 'HEAD');
   console.log('\nHEAD（每类路由各挑一条）');
   check('HEAD /b/tea 200', head.status === 200, String(head.status));

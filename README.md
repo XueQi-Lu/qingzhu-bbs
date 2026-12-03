@@ -1,4 +1,4 @@
-# personal-bbs — bbs.luxueqi.cc.cd
+# 小竹峰 BBS（personal-bbs）— bbs.luxueqi.cc.cd
 
 黑白终端风的论坛。Cloudflare **Pages Functions + D1**，页面**服务端渲染**，读帖不需要 JavaScript。
 和作品集 `personal-site`（www.luxueqi.cc.cd）是两个独立仓库、两个独立 Pages 项目：作品集保持「零后端、零外部请求」，写数据的复杂度全部关在这个子域里。
@@ -6,7 +6,7 @@
 ## 规则怎么定的
 
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。上一贴/下一贴只在本板块内，不跨区。
-- **分区**：每块板块有「最热 / 最新」两种排序（`?sort=hot|new`，默认最新）；置顶在两种排序里都排最前，精华只做标记。板块是茶馆、武艺（ID 仍是 `tech`）、心法、日志；本地写入 fixture 还有归档区（只读测试）。顶部导航只留「← 回草阁」。
+- **分区**：每块板块有「最热 / 最新」两种排序（`?sort=hot|new`，默认最新）；置顶在两种排序里都排最前，精华只做标记。板块是静竹轩（ID `tea`）、武艺（ID `tech`）、心法、望月台（ID `log`）、藏经阁（ID `case`，只读）；ID 与 URL 不随显示名变。顶部导航只留「← 回草阁」。
 - **公告**：每块板块一段纯文本公告，显示在板块页顶部；管理员在 `/admin` 编辑，留空即撤下。
 - **置顶/精华**：帖子有 `pinned` / `featured` 两个标记；管理员在审核台切换，公开列表和帖子页显示 ▲ / ★ 徽标。
 - **全匿名，系统分配别名**。没有昵称输入：显示名由发帖时服务端下发的那枚签名 cookie（`bbs_vid`）决定，系统从中分配一个武侠风别名（如「横笛行者」「空山刀客」），同一浏览器稳定、换 cookie 就换人。别名只是签名档，不是身份；能证明「这条是我发的」的仍只有那枚 cookie，用途限于删自己的贴。
@@ -17,8 +17,8 @@
 - **防刷**：Turnstile 服务端校验 + 蜜罐字段 + 表单时间戳（太新/太旧都拒）+ IP 哈希 / 签名 cookie 两维度滑动窗口 + `pending` 每 IP 每日上限。窗口不设计数器表，一律从 posts/replies 的行现算。
 - **举报入口**：帖子与回复旁各有一个「举报」，只报已过审的内容；同来源同目标当天只收一次，每来源每日 10 条上限。举报不进前台，只进 `/admin` 的待处理列表。
 - **作者删自己的帖**：凭发帖时服务端下发的那枚签名 cookie（`bbs_vid`），能收回自己的 pending/approved 帖子或回复；删回复会把楼上的计数重算。换设备或清 cookie 就删不了——没有做每帖删除密码。
-- **页脚免责**：公开页脚写明「个人站点、访客内容不代表站长、发现违规点举报」；审核台不显示这句。
-- `/log` 从作品集搬进来，作为你自己的板块；作品集那边留 301。
+- **页脚免责**：公开页脚居中写明「个人站点、访客内容不代表站长、发现违规点举报、核实后删除」；审核台不显示这句。
+- `/log` 从作品集搬进来，现在叫望月台；作品集那边留 301。
 
 ## 选型理由
 
@@ -77,12 +77,12 @@ functions/        Pages Functions（文件即路由）；只有动态页
   sitemap.xml.ts  板块 + 已审帖
 migrations/       D1 的 SQL，按序号应用
   0001_init.sql   boards / posts / replies / reports / mod_log / settings + 12 个索引
-  0002_boards.sql 初始板块（0007 改名武艺并加心法）
+  0002_boards.sql 初始板块（0007 统一改显示名并加心法/藏经阁）
   0003_flags.sql  posts/replies 的 flags + flag_level、mod_log.ip_hash、两条待审队列索引
   0004_reports.sql  reports 补 detail / ip_hash + 去重与每日上限索引
   0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
   0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
-  0007_boards_rebrand.sql  tech 显示名改武艺、新增心法、日志 ord 顺延
+  0007_boards_rebrand.sql  显示名改静竹轩/武艺/望月台、新增心法与藏经阁、日志 ord 顺延
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -139,7 +139,7 @@ npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来
 npm run check:local                  # 只读页断言，需要 dev 已在跑
 npm run db:fixture:injection         # 追加注入探针
 npm run check:injection              # HTML / XML / 响应头三条输出路径的注入断言
-npm run db:fixture:write             # 追加只读板块 + 归档帖（回帖锁的负例）
+npm run db:fixture:write             # 藏经阁（只读板块）的归档帖，回帖锁的负例
 npm run check:write                  # 写入与限流断言，会自己播种 43 行再收口
 npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
@@ -164,6 +164,16 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ```
 
 `wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## M-B3.12 改名：小竹峰 BBS、静竹轩/望月台/藏经阁、页脚免责（2026-12-04，本地）
+
+- **论坛名**：`神雷 BBS` → `小竹峰 BBS`，改在品牌块、hero、`<title>`、RSS channel、报告页、静态 404 与 README；hero 里的「九天玄刹，化为神雷」是题记，保留。
+- **板块显示名**：茶馆 → 静竹轩、日志 → 望月台、归档区 → 藏经阁；`0007` 统一改名，ID（`tea` / `log` / `case`）与 `/b/...` URL 不动。藏经阁从「本地写入 fixture」升为正式只读板块（ord 9，locked=1），公告「旧帖只读归档，不接受新帖与新回复」。
+- **fixture / 断言**：只读 fixture 的四条「茶馆*」标题同步改成「静竹轩*」，写入 fixture 的只读板块改藏经阁；`check-local` 首页期望五块板块，`check-admin` 的过滤器名同步。
+- **页脚免责**：整段页脚居中，免责文案改为「本站为个人站点，内容由访客匿名发布，不代表站长立场。发现违规内容，请点帖子或回复旁的「举报」，核实后会删除。」，宽度收到 44rem；`check-local` 的页脚断言改查这段免责。
+- **实测（866×900）**：首页五块板块（4/2/0/2/1 帖）、静竹轩列表、藏经阁只读页与页脚、心法空列表与页脚。截图：[home-866](docs/assets/m-b3-12-home-866.png)、[jingzhu-866](docs/assets/m-b3-12-jingzhu-866.png)、[cangjing-866](docs/assets/m-b3-12-cangjing-866.png)、[xinfa-866](docs/assets/m-b3-12-xinfa-866.png)。
+- **断言**：`check:local` 97 / 0、`check:injection` 41、`check:write` 132、`check:lexicon` 61、`check:admin` 131、`check:reports` 125、`check:media` 76，合计 **663 条**；`tsc` 干净。
+- **已知**：URL 与 ID 仍是 `tea` / `tech` / `log` / `case`；`/log/log-format` 的 slug 不变；旧里程碑记录里的「茶馆/技术/归档区」保留为当时的名字。
 
 ## M-B3.11 板块调整：武艺、心法、导航精简（2026-12-04，本地）
 
@@ -350,6 +360,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.9 | 分区：最热/最新、公告栏、置顶/精华与审核台管理、上一贴/下一贴只在本区 | 完成（本地，未推）。总 658；check:local 92 / admin 131；866 两张截图 |
 | M-B3.10 | 收掉装饰性副标题，窗口/页头标题改为说明类 | 完成（本地，未推）。总 658；check:local 92 / 首页+热榜+技术区 866 三张 |
 | M-B3.11 | 板块调整：技术→武艺、新开心法、顶部导航只留回草阁 | 完成（本地，未推）。总 663；check:local 97；三张 866 截图 |
+| M-B3.12 | 改名小竹峰 BBS；茶馆→静竹轩、日志→望月台、归档区→藏经阁；页脚免责居中重写 | 完成（本地，未推）。总 663；四张 866 截图 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

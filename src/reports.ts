@@ -150,7 +150,7 @@ ${notice}
 <p class="dim small">举报不会公开你的 IP；同一目标一天只收一次，重复提交按已收到处理。</p>
 </form>
 <p><a href="${esc(href)}">← 回原帖</a></p>`;
-  return html(page({ title: '举报 · 神雷 BBS', path: '/report', noindex: true, body }), 200, {
+  return html(page({ title: '举报 · 小竹峰 BBS', path: '/report', noindex: true, body }), 200, {
     'Cache-Control': 'no-store',
     'X-Robots-Tag': 'noindex, nofollow',
   });

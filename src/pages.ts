@@ -34,10 +34,10 @@ function heroHtml(): string {
   return `<section class="bbs-hero">
   <div class="binary-field" aria-hidden="true">${BINARY}</div>
   <div class="hero-inner">
-    <h1 class="hero-title"><span>神雷</span> BBS</h1>
+    <h1 class="hero-title"><span>小竹峰</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
     <p class="hero-sub">黑白终端 · 主题与图片先审 · 干净纯文本回复自动放行 · 不存原始 IP</p>
-    <p class="hero-actions"><a class="cta solid" href="/b/tea">进入茶馆</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
+    <p class="hero-actions"><a class="cta solid" href="/b/tea">进入静竹轩</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>
 </section>`;
 }

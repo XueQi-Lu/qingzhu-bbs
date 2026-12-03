@@ -18,7 +18,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const board = await getBoard(env.BBS_DB, thread.board_id);
   return html(
     page({
-      title: `${thread.title} · 神雷 BBS`,
+      title: `${thread.title} · 小竹峰 BBS`,
       description: thread.title,
       path: `/log/${slug}`,
       body: threadHtml({ thread, board: board ?? undefined }, await buildWriteCtx(env, request)),

@@ -19,7 +19,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'), sort);
   return html(
     page({
-      title: `${board.name} · 神雷 BBS`,
+      title: `${board.name} · 小竹峰 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
       body: boardHtml(board, data, await buildWriteCtx(env, request), sort),

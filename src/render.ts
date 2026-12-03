@@ -50,7 +50,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <body>
 <header class="top">
   <div class="shell top-inner">
-    <a class="brand" href="/"><span class="glyph">神雷</span><b>BBS</b></a>
+    <a class="brand" href="/"><span class="glyph">小竹峰</span><b>BBS</b></a>
     <nav class="nav"><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
   </div>
 </header>
@@ -60,7 +60,7 @@ ${body}
 </main>
 <footer class="foot">
   <p>Lu Xueqi · @ailciat · 访客匿名提交；主题与图片先审，干净纯文本回复自动放行。</p>
-  ${path.startsWith('/admin') ? '' : '<p class="dim small">本站为个人站点，内容由访客发布，不代表站长立场；发现违规内容请点帖子或回复旁的「举报」反馈。</p>'}
+  ${path.startsWith('/admin') ? '' : '<p class="dim small foot-note">本站为个人站点，内容由访客匿名发布，不代表站长立场。发现违规内容，请点帖子或回复旁的「举报」，核实后会删除。</p>'}
 </footer>
 </body>
 </html>
