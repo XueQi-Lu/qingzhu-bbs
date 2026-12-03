@@ -6,9 +6,20 @@ const ESCAPES: Record<string, string> = {
   "'": '&#39;',
 };
 
-/** 一切进 HTML 的东西都过这里。Markdown 渲染在 M-B1 接，届时同样只允许转义后的原文。 */
+/**
+ * C0 控制字符（留 \t \n \r）一律删掉：本地实测它们能一路走到 RSS，
+ * 而 System.Xml 对 0x01 直接报「无效字符」——整份订阅就废了。HTML 侧浏览器会替成 U+FFFD，
+ * 但那等于把垃圾存进库里再让每个读者看到方块，所以出口先清，M-B2 的入口再挡。
+ */
+const C0 = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g;
+
+export function stripC0(value: string): string {
+  return value.replace(C0, '');
+}
+
+/** 一切进 HTML / XML 的东西都过这里。 */
 export function esc(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
+  return stripC0(String(value ?? '')).replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
 }
 
 export interface PageInput {

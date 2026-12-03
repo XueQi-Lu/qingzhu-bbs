@@ -11,7 +11,9 @@
     "db:apply:remote": "wrangler d1 execute bbs --remote --file=./migrations/0001_init.sql",
     "db:reset:local": "rm -rf .wrangler && npm run db:apply:local && wrangler d1 execute bbs-local --local --file=./migrations/0002_boards.sql",
     "db:fixture:local": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql",
-    "check:local": "node scripts/check-readonly.mjs"
+    "db:fixture:injection": "wrangler d1 execute bbs-local --local --file=./scripts/fixtures-injection.sql",
+    "check:local": "node scripts/check-readonly.mjs",
+    "check:injection": "node scripts/check-injection.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",

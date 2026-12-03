@@ -1,5 +1,5 @@
 import { Marked, type Tokens } from 'marked';
-import { esc } from './render';
+import { esc, stripC0 } from './render';
 
 const ABSOLUTE = /^https?:\/\//i;
 
@@ -34,5 +34,7 @@ export function renderMarkdown(src: string, maxLinks = 2): RenderResult {
       },
     },
   });
-  return { html: inst.parse(src, { async: false }), links, chars: src.length };
+  // marked 自己只处理 & < >，控制字符得在进解析器之前删掉。
+  const clean = stripC0(src);
+  return { html: inst.parse(clean, { async: false }), links, chars: clean.length };
 }
