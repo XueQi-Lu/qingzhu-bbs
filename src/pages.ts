@@ -19,10 +19,6 @@ export function fmt(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : CN.format(date);
 }
 
-const BINARY = Array.from({ length: 40 }, (_, i) =>
-  Array.from({ length: 260 }, (_, j) => ((i * 17 + j * 11) % 7 < 3 ? '1' : '0')).join(''),
-).join('\n');
-
 function windowHtml(title: string, body: string): string {
   return `<section class="window">
   <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">${esc(title)}</span></div>
@@ -32,11 +28,10 @@ function windowHtml(title: string, body: string): string {
 
 function heroHtml(): string {
   return `<section class="bbs-hero">
-  <div class="binary-field" aria-hidden="true">${BINARY}</div>
   <div class="hero-inner">
     <h1 class="hero-title"><span>小竹峰</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
-    <p class="hero-sub">黑白终端 · 图片/链接/命中词先审 · 干净主题与回复自动放行 · 不存原始 IP</p>
+    <p class="hero-sub">黑白终端 · 匿名 · 不存原始 IP</p>
     <p class="hero-actions"><a class="cta solid" href="/b/tea">进入静竹轩</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>
 </section>`;
@@ -197,10 +192,7 @@ function writeFormHtml(
     ? `<div class="cf-turnstile" data-sitekey="${esc(write.sitekey)}" data-theme="dark" data-appearance="always"></div>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
     : '<p class="notice err">人机验证未配置。</p>';
-  const policy =
-    form.intent === 'post'
-      ? '无图、无链接、无命中词的干净主题会直接发布；图片、链接与命中词进待审。'
-      : '无图、无链接、无命中词的纯文本/颜文字回复会直接发布；其余进待审。';
+  const policy = '图片/链接/命中词先审；干净内容自动发布。';
   const imageField = write.mediaOpen
     ? `<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
 <p class="dim small">JPEG/PNG/WebP/GIF，单张 ≤ 2 MB；JPEG/PNG 的 EXIF/GPS 会在服务端剥掉，WebP/GIF 原样存储。</p>`

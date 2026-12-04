@@ -84,6 +84,7 @@ migrations/       D1 的 SQL，按序号应用
   0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
   0007_boards_rebrand.sql  显示名改静竹轩/武艺/望月台、新增心法与藏经阁、日志 ord 顺延
   0008_auto_topic_notice.sql  干净主题自动放行后的板块公告文案
+  0009_short_board_notices.sql  公告收缩，政策移入入站须知
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -169,13 +170,22 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.4 界面：全页 01 底纹 + 入站须知弹层（2026-12-04，本地）
+
+- **底纹铺满**：去掉只在 hero 里、且向下渐隐的二进制层，改成 body 的 180×160 `01` SVG 平铺背景；全站所有页面共用，不再由首页单独渲染大段二进制文本。
+- **入站须知**：未同意时，`functions/_middleware.ts` 给公开 HTML 注入一个弹层；内容包含匿名别名、审核口径、60 秒/每时每日限流、图片 2 MB 与元数据清理、责任与举报、作者删除。零自有 JS，同意是一个 `/notice/accept` 链接，写 30 天 `bbs_notice` cookie 后 303 回原页；`?notice=1` 可从页脚重新打开，`next` 拒绝 `//` 与反斜杠外跳。`/admin` 不注入。
+- **文案收敛**：hero 副标题缩成「黑白终端 · 匿名 · 不存原始 IP」，跑马灯只留题记，页脚只留信用 + 「使用须知」+ 一行免责；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009_short_board_notices.sql` 缩成各区信息，不再重复政策。
+- **回归**：`check:local` 97 / 0、`check:security` **57 / 0**（新增弹层/确认 cookie/外跳拦截 7 条）、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:media` 76 / 0；`tsc` 干净；`check:lexicon` 61 未重跑。合计 **725**。
+- **截图**：[入站须知](docs/assets/m-b4-4-notice-866.png)、[同意后首页](docs/assets/m-b4-4-home-866.png)（866×900，干净 fixture）。
+- **待上线**：B4.3 已推 `3159c82` 并应用生产 0008；B4.4 尚未推，生产还缺 `0009`。
+
 ## B4.3 干净主题也自动放行（2026-12-04，本地）
 
 - **口径**：`src/write.ts` 的自动放行从「只回帖」扩到「主题 + 回复」。条件仍是：无图片、标题与正文都不含 `http(s)://`、词表零命中。图片、链接、命中词仍 `pending`。
 - **审计**：自动主题写 `approved_at`，同一次 batch 写 `mod_log(action=auto_approve, target_type=post, reason=clean_topic)`；回帖仍是 `clean_reply`。
-- **文案**：hero、跑马灯、页脚、发帖表单提示都改成「图片/链接/命中词先审，干净主题与回复自动放行」；`0008_auto_topic_notice.sql` 更新五块板块里需要改的公告，本地迁移链现在是 `0001–0008`。**生产 D1 还没有应用 0008**，部署时再补。
+- **文案**：`0008_auto_topic_notice.sql` 更新公告；已推 `3159c82`，生产 D1 已应用 0008。B4.4 又把公告收缩为 0009。
 - **回归**：`check:write` **135 / 0**（新增主题 approved/approved_at/mod_log 与前台可见）、`check:media` 76 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:local` 97 / 0、`check:security` 50 / 0；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。合计 718（含未重跑两项）。
-- **界面**：本轮只改了政策文案；视觉部分等你指出具体位置再动，不先猜。
+- **界面**：政策文案已同步；视觉调整在 B4.4。
 
 ## B4.2 部署：Pages 构建绑定与生产资源（2026-12-04，已上线）
 
@@ -185,7 +195,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **迁移脚本**：`db:migrate:remote` 改为直接失败的保护命令，生产只走 `d1_migrations` 账本。
 - **回归**：`tsc` 干净；`check:security` 50 / 0；`check:local` 97 / 0。
 - **线上冒烟（2026-12-04）**：`b275e44` 构建 Active；`bbs.luxueqi.cc.cd` 首页/板块 200，发帖表单和正式 Turnstile 出现；缺 token 的提交 303 到 `?e=turnstile` 且不落库；`/admin` 401、登录页 200；`/img/1` 404；CSP 等安全头在。Secrets、Turnstile 和自定义域已生效。
-- **后续**：B4.3 干净主题自动放行仍在本地，待推并补生产 `0008`；测试帖 `#1` 是旧口径下留下的 pending。
+- **后续**：B4.3 已推并补 `0008`；B4.4 界面改动仍在本地，待推并补 `0009`；测试帖 `#1` 是旧口径下留下的 pending。
 
 ## B4.1 生产安全审计与部署基线（2026-12-04，本地）
 
@@ -396,7 +406,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.12 | 改名小竹峰 BBS；茶馆→静竹轩、日志→望月台、归档区→藏经阁；页脚免责居中重写 | 完成（本地，已推 c9b3a20）。总 663；四张 866 截图 |
 | B4.1 | 生产安全审计：密钥隔离、BBS_ENV 门禁、后台/身份加固、图片 no-store、专项测试与运维文档 | 完成（已推 afe5712）。总 715；security 50 |
 | B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
-| B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 本地完成，未推。总 718；write 135；生产 0008 待补 |
+| B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 完成（已推 3159c82，生产 0008 已应用）。总 718；write 135 |
+| B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 本地完成，未推。总 725；security 57；生产 0009 待补 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

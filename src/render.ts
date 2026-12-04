@@ -54,13 +54,13 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
     <nav class="nav"><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
   </div>
 </header>
-${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 图片/链接/命中词先审 · 干净主题与回复自动放行 · 不存原始 IP · 举报与作者删帖在帖内</span><span>九天玄刹 · 化为神雷 · 图片/链接/命中词先审 · 干净主题与回复自动放行 · 不存原始 IP · 举报与作者删帖在帖内</span></div></div>`}
+${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span></div></div>`}
 <main class="shell">
 ${body}
 </main>
 <footer class="foot">
-  <p>Lu Xueqi · @ailciat · 访客匿名提交；图片/链接/命中词先审，干净主题与回复自动放行。</p>
-  ${path.startsWith('/admin') ? '' : '<p class="dim small foot-note">本站为个人站点，内容由访客匿名发布，不代表站长立场。发现违规内容，请点帖子或回复旁的「举报」，核实后会删除。</p>'}
+  <p>Lu Xueqi · @ailciat · <a href="${path.startsWith('/admin') ? '/?notice=1' : '?notice=1'}">使用须知</a></p>
+  ${path.startsWith('/admin') ? '' : '<p class="dim small foot-note">本站为个人站点，内容由访客匿名发布，不代表站长立场；违规请举报，核实后会删除。</p>'}
 </footer>
 </body>
 </html>

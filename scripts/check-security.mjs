@@ -148,6 +148,25 @@ check('本地配置完整：板块页 200 且有发帖表单', board.status === 
 const adminAnon = await get('/admin');
 check('本地配置完整：审核台 401（开放但未登录）', adminAnon.status === 401, String(adminAnon.status));
 
+console.log('\n入站须知');
+const gate = await get('/');
+check('首次访问出现入站须知', gate.body.includes('class="notice-gate"') && gate.body.includes('我已阅读并同意'));
+check('须知不引入表单或脚本', !gate.body.includes('<form') && !gate.body.includes('<script'));
+const acceptedHome = await get('/', { Cookie: 'bbs_notice=v1' });
+check('同意后返回页面不再弹', !acceptedHome.body.includes('notice-gate'));
+const forced = await get('/?notice=1', { Cookie: 'bbs_notice=v1' });
+check('?notice=1 可重新打开', forced.body.includes('notice-gate'));
+const acceptRes = await fetch(BASE + '/notice/accept?next=%2Fb%2Ftea', { redirect: 'manual' });
+const acceptCookies = acceptRes.headers.getSetCookie?.() ?? [];
+check('同意链接 303 回原页', acceptRes.status === 303 && (acceptRes.headers.get('location') ?? '') === '/b/tea', `${acceptRes.status} ${acceptRes.headers.get('location')}`);
+check(
+  '同意 cookie 30 天 + HttpOnly + SameSite=Lax',
+  acceptCookies.some((c) => c.startsWith('bbs_notice=v1') && /Max-Age=2592000/.test(c) && /HttpOnly/.test(c) && /SameSite=Lax/.test(c)),
+  acceptCookies.join(' | '),
+);
+const badNext = await fetch(BASE + '/notice/accept?next=%2F%2Fevil.test', { redirect: 'manual' });
+check('next 不允许 // 外跳', badNext.status === 303 && (badNext.headers.get('location') ?? '') === '/', `${badNext.status} ${badNext.headers.get('location')}`);
+
 console.log(`\n=== 安全断言 ${pass} 通过 / ${fails.length} 失败 ===`);
 if (fails.length) {
   for (const f of fails) console.log('  - ' + f);
