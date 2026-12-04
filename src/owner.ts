@@ -6,12 +6,14 @@
 import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
 import { adminSession } from './admin';
-import { OWNER_HASH, OWNER_NAME } from './owner-identity';
-import { getBoard } from './queries';
+import { OWNER_NAME } from './owner-identity';
+import { publishOwnerPost, publishOwnerReply } from './owner-write';
+import { getBoard, listBoards } from './queries';
 import { adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
 import { clientIp, ipHash, readCookie, sameOrigin, verifyOwner, OWNER_COOKIE } from './security';
 import { cleanBody, cleanOneLine, LIMITS } from './write';
 import { readUrlEncoded } from './forms';
+import type { Board } from './queries';
 
 function closed(): Response {
   return adminHtml(
@@ -49,11 +51,15 @@ function bad(message: string): Response {
   );
 }
 
-function writePage(): string {
+function writePage(boards: Board[]): string {
+  const options = boards
+    .map((b) => `<option value="${esc(b.id)}"${b.id === 'log' ? ' selected' : ''}>${esc(b.name)}</option>`)
+    .join('');
   return `<h1>写文章</h1>
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
-<p class="dim small">发布到望月台，以 ${esc(OWNER_NAME)} 署名，直接过审。置顶/精华随文章一起生效。</p>
+<p class="dim small">以 ${esc(OWNER_NAME)} 署名，直接过审。置顶/精华随文章一起生效。</p>
 <form method="post" action="/admin/write" class="wform">
+  <label>板块<select name="board">${options}</select></label>
   <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required></label>
   <label>正文<textarea name="body" rows="14" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
   <p><label><input type="checkbox" name="pinned" value="1"> 置顶</label> <label><input type="checkbox" name="featured" value="1"> 精华</label></p>
@@ -67,7 +73,8 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   if (!(await adminSession(env, request))) return unauthorized();
 
   if (request.method === 'GET') {
-    return adminHtml(page({ title: '写文章 · 望月台', path: '/admin/write', noindex: true, body: writePage() }));
+    const boards = (await listBoards(env.BBS_DB)).filter((b) => !b.locked);
+    return adminHtml(page({ title: '写文章 · 审核台', path: '/admin/write', noindex: true, body: writePage(boards) }));
   }
   if (request.method !== 'POST') {
     return adminHtml(page({ title: '405', path: '/admin/write', noindex: true, body: '<h1>405</h1><p class="dim">只接受 GET 和 POST。</p>' }), 405, { Allow: 'GET, POST' });
@@ -79,13 +86,15 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   const read = await readUrlEncoded(request, LIMITS.formBytesMax);
   if ('error' in read) return read.error === 'type' ? unsupportedType('/admin/write') : tooLarge('/admin/write');
   const form = read.form;
+  const boardId = form.get('board') ?? 'log';
   const title = cleanOneLine(form.get('title') ?? '');
   const body = cleanBody(form.get('body') ?? '');
   if (!title || !body) return bad('标题和正文都不能为空。');
   if ([...title].length > LIMITS.titleMax || [...body].length > LIMITS.bodyMax) return bad('内容超过长度上限。');
+  if (!/^[a-z0-9_-]{1,24}$/.test(boardId)) return bad('板块不正确。');
 
-  const board = await getBoard(env.BBS_DB, 'log');
-  if (!board || board.locked) return bad('望月台当前不可写。');
+  const board = await getBoard(env.BBS_DB, boardId);
+  if (!board || board.locked) return bad('这个板块当前不可写。');
 
   const salt = env.AUTH_SALT as string;
   const nowIso = new Date().toISOString();
@@ -93,20 +102,7 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   const pinned = form.get('pinned') === '1';
   const featured = form.get('featured') === '1';
 
-  const result = await env.BBS_DB.prepare(
-    `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, pinned, featured, flags, flag_level)
-     VALUES ('log', ?1, NULL, ?2, ?3, NULL, ?4, NULL, 'approved', ?5, ?5, ?6, ?7, NULL, 0)`,
-  )
-    .bind(title, body, OWNER_NAME, ipH, nowIso, pinned ? 1 : 0, featured ? 1 : 0)
-    .run();
-  const id = Number(result.meta.last_row_id);
-  await env.BBS_DB.prepare(
-    `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-     VALUES ('owner_publish', 'post', ?1, 'admin', 'owner', ?2, ?3)`,
-  )
-    .bind(id, nowIso, ipH)
-    .run();
-
+  const id = await publishOwnerPost(env.BBS_DB, { boardId, title, body, ipHash: ipH, nowIso, pinned, featured });
   return redirect(`/post/${id}`);
 }
 
@@ -159,17 +155,15 @@ export async function handleOwnerSubmit(env: Env, request: Request): Promise<Res
   if (intent === 'post') {
     const board = await getBoard(env.BBS_DB, boardId);
     if (!board || board.locked) return redirect(`${boardBack}?e=owner`);
-    const result = await env.BBS_DB.prepare(
-      `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, pinned, featured, flags, flag_level)
-       VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, NULL, 'approved', ?7, ?7, ?8, ?9, NULL, 0)`,
-    )
-      .bind(boardId, title, body, OWNER_NAME, OWNER_HASH, ipH, nowIso, pinned, featured)
-      .run();
-    const id = Number(result.meta.last_row_id);
-    await env.BBS_DB.prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES ('owner_publish', 'post', ?1, 'admin', 'owner', ?2, ?3)`,
-    ).bind(id, nowIso, ipH).run();
+    const id = await publishOwnerPost(env.BBS_DB, {
+      boardId,
+      title,
+      body,
+      ipHash: ipH,
+      nowIso,
+      pinned: pinned === 1,
+      featured: featured === 1,
+    });
     return redirect(`/post/${id}`);
   }
 
@@ -189,21 +183,12 @@ export async function handleOwnerSubmit(env: Env, request: Request): Promise<Res
 
   const slug = String(target.slug ?? '');
   const href = slug ? `/log/${encodeURIComponent(slug)}` : `/post/${targetId}`;
-  await env.BBS_DB.batch([
-    env.BBS_DB.prepare(
-      `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 'approved', ?7, ?7, NULL, 0)`,
-    ).bind(Number(targetId), parentId || null, body, OWNER_NAME, OWNER_HASH, ipH, nowIso),
-    env.BBS_DB.prepare(
-      `UPDATE posts SET
-          reply_count = (SELECT COUNT(*) FROM replies WHERE post_id = posts.id AND status = 'approved'),
-          last_reply_at = (SELECT MAX(created_at) FROM replies WHERE post_id = posts.id AND status = 'approved')
-        WHERE id = (SELECT post_id FROM replies WHERE id = last_insert_rowid())`,
-    ),
-    env.BBS_DB.prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES ('owner_reply', 'reply', last_insert_rowid(), 'admin', 'owner', ?1, ?2)`,
-    ).bind(nowIso, ipH),
-  ]);
+  await publishOwnerReply(env.BBS_DB, {
+    postId: Number(targetId),
+    parentId,
+    body,
+    ipHash: ipH,
+    nowIso,
+  });
   return redirect(href);
 }

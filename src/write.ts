@@ -323,10 +323,10 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     }
   }
 
-  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
-  const replySql = `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, 'visitor', ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+  const replySql = `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, author_role, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                    VALUES (?1, ?2, ?3, ?4, ?5, 'visitor', ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
   const attachSql = `INSERT INTO attachments (target_type, target_id, r2_key, mime, bytes, created_at)
                      VALUES (?1, last_insert_rowid(), ?2, ?3, ?4, ?5)`;
 

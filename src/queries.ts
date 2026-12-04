@@ -22,6 +22,7 @@ export interface Thread {
   board_id: string;
   title: string;
   author_name: string;
+  author_role: string;
   created_at: string;
   reply_count: number;
   last_reply_at: string;
@@ -35,6 +36,7 @@ export interface Message {
   id: number;
   author_name: string;
   author_hash: string;
+  author_role: string;
   created_at: string;
   body_md: string;
   image_id: number;
@@ -49,6 +51,7 @@ export interface ThreadDetail {
   created_at: string;
   author_name: string;
   author_hash: string;
+  author_role: string;
   body_md: string;
   pinned: boolean;
   featured: boolean;
@@ -86,6 +89,7 @@ function toThread(row: Row): Thread {
     board_id: s(row, 'board_id'),
     title: s(row, 'title'),
     author_name: s(row, 'author_name'),
+    author_role: s(row, 'author_role') || 'visitor',
     created_at: s(row, 'created_at'),
     reply_count: n(row, 'reply_count'),
     last_reply_at: s(row, 'last_reply_at') || s(row, 'created_at'),
@@ -131,7 +135,7 @@ export async function listThreads(db: D1Database, boardId: string, page: number,
       : 'pinned DESC, created_at DESC, id DESC';
   const [rows, totalRow] = await db.batch<Row>([
     db.prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug, views
+      `SELECT id, board_id, title, author_name, author_role, created_at, reply_count, last_reply_at, pinned, featured, slug, views
        FROM posts
        WHERE board_id = ?1 AND status = 'approved'
        ORDER BY ${order}
@@ -147,7 +151,7 @@ export async function listThreads(db: D1Database, boardId: string, page: number,
 export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[]> {
   const rows = await db
     .prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug, views
+      `SELECT id, board_id, title, author_name, author_role, created_at, reply_count, last_reply_at, pinned, featured, slug, views
        FROM posts
        WHERE status = 'approved'
        ORDER BY COALESCE(last_reply_at, created_at) DESC, id DESC
@@ -162,7 +166,7 @@ export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[
 async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value: string | number): Promise<ThreadDetail | null> {
   const head = await db
     .prepare(
-      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.featured, p.slug, p.views, p.edited_at,
+      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.author_role, p.created_at, p.body_md, p.pinned, p.featured, p.slug, p.views, p.edited_at,
               COALESCE(a.id, 0) AS image_id
          FROM posts p
          LEFT JOIN attachments a ON a.target_type = 'post' AND a.target_id = p.id
@@ -175,7 +179,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
 
   const [replyRows, neighbours] = await db.batch<Row>([
     db.prepare(
-      `SELECT r.id, r.author_name, r.author_hash, r.created_at, r.body_md, r.edited_at, COALESCE(r.parent_reply_id, 0) AS parent_reply_id,
+      `SELECT r.id, r.author_name, r.author_hash, r.author_role, r.created_at, r.body_md, r.edited_at, COALESCE(r.parent_reply_id, 0) AS parent_reply_id,
               COALESCE(a.id, 0) AS image_id
          FROM replies r
          LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
@@ -197,6 +201,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     id: n(r, 'id'),
     author_name: s(r, 'author_name'),
     author_hash: s(r, 'author_hash'),
+    author_role: s(r, 'author_role') || 'visitor',
     created_at: s(r, 'created_at'),
     body_md: s(r, 'body_md'),
     image_id: n(r, 'image_id'),
@@ -212,6 +217,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     created_at: s(head, 'created_at'),
     author_name: s(head, 'author_name'),
     author_hash: s(head, 'author_hash'),
+    author_role: s(head, 'author_role') || 'visitor',
     body_md: s(head, 'body_md'),
     pinned: b(head, 'pinned'),
     featured: b(head, 'featured'),

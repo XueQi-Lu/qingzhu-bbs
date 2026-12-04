@@ -183,13 +183,14 @@ const sent = [
 
 console.log('\n提交通道把命中一起落了库');
 sent.forEach((r, i) => check(`第 ${i + 1} 条提交落库（303 done）`, r.status === 303 && r.done === '1', `${r.status} ${r.loc}`));
-const rows = d1(`SELECT id, kind, status, flag_level, flags, created_at FROM (
-                   SELECT id, 'post' AS kind, status, flag_level, flags, created_at, ip_hash FROM posts
-                   UNION ALL SELECT id, 'reply', status, flag_level, flags, created_at, ip_hash FROM replies)
+const rows = d1(`SELECT id, kind, status, flag_level, flags, created_at, author_role FROM (
+                   SELECT id, 'post' AS kind, status, flag_level, flags, created_at, ip_hash, author_role FROM posts
+                   UNION ALL SELECT id, 'reply', status, flag_level, flags, created_at, ip_hash, author_role FROM replies)
                  WHERE status = 'pending' AND ip_hash IN (${probeHashes.join(',')}) ORDER BY kind, id`);
 const levelOf = {};
 for (const r of rows) levelOf[`${r.kind}:${r.id}`] = r.flag_level;
 check('落了 4 帖 + 2 回复', rows.length === 6, String(rows.length));
+check('普通提交通道落 author_role=visitor', rows.every((r) => r.author_role === 'visitor'), JSON.stringify(rows.map((r) => r.author_role)));
 check('重词帖 flag_level=2', Object.entries(levelOf).filter(([k, v]) => k.startsWith('post:') && v === 2).length === 2, JSON.stringify(levelOf));
 check('优先帖 flag_level=1', Object.entries(levelOf).filter(([k, v]) => k.startsWith('post:') && v === 1).length === 1, JSON.stringify(levelOf));
 check('干净帖 flag_level=0 且 flags 为 NULL', rows.some((r) => r.kind === 'post' && r.flag_level === 0 && r.flags === null));
@@ -281,14 +282,19 @@ console.log('\n站长发文');
   check('未登录不能发文', anon.status === 401, String(anon.status));
   const res = await post('/admin/write', { board: 'log', title, body: '站长文章正文。', pinned: '1', featured: '1' }, { cookie: admin, ip: ipOf(14), origin: BASE });
   check('站长发文 303', res.status === 303, `${res.status} ${res.loc}`);
-  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
   check('直接 approved，不走待审', row.status === 'approved', String(row.status));
   check('固定署名 Lu Xueqi', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('站长文章 author_role=owner / author_hash=owner', row.author_role === 'owner' && row.author_hash === 'owner', `${row.author_role}/${row.author_hash}`);
   check('发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
   const pub = await get(`/post/${row.id}`);
   check('文章公开可见', pub.status === 200 && pub.body.includes(title) && pub.body.includes('Lu Xueqi'), String(pub.status));
+  check('文章公开页有站长徽标', pub.body.includes('role-owner') && pub.body.includes('[站长]'), '');
   const board = await get('/b/log?sort=new');
   check('文章带置顶徽标在板块列表', board.body.includes(title) && board.body.includes('▲'), '');
+  check('板块列表带站长徽标', board.body.includes('role-owner') && board.body.includes('[站长]'), '');
+  const home = await get('/');
+  check('首页最新动态带站长徽标', home.body.includes(title) && home.body.includes('role-owner'), '');
   if (row.id) {
     d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
     d1(`DELETE FROM posts WHERE id = ${row.id}`);
@@ -305,9 +311,10 @@ console.log('\n站长在全站发帖/回复');
   check('站长表单没有 Turnstile', !form.body.includes('data-turnstile'));
   const res = await post('/owner/submit', { intent: 'post', board: 'tea', title, body: '站长分区正文。', pinned: '1', featured: '1' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
   check('站长分区发帖 303', res.status === 303, `${res.status} ${res.loc}`);
-  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
   check('分区帖直接 approved', row.status === 'approved', String(row.status));
   check('分区帖固定署名', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('分区帖 author_role=owner / author_hash=owner', row.author_role === 'owner' && row.author_hash === 'owner', `${row.author_role}/${row.author_hash}`);
   check('分区帖发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
   const pub = await get(`/post/${row.id}`);
   check('分区帖公开可见', pub.status === 200 && pub.body.includes(title), String(pub.status));
@@ -317,8 +324,9 @@ console.log('\n站长在全站发帖/回复');
   check('站长帖里回复表单也走 /owner/submit', replyForm.status === 200 && replyForm.body.includes('action="/owner/submit"') && !replyForm.body.includes('data-turnstile'), String(replyForm.status));
   const reply = await post('/owner/submit', { intent: 'reply', post: String(row.id), board: 'tea', body: '站长分区回复。' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
   check('站长分区回复 303', reply.status === 303, `${reply.status} ${reply.loc}`);
-  const rr = d1(`SELECT status, author_name FROM replies WHERE post_id = ${row.id} ORDER BY id DESC LIMIT 1`)[0] ?? {};
+  const rr = d1(`SELECT status, author_name, author_role FROM replies WHERE post_id = ${row.id} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('站长回复 approved + 固定署名', rr.status === 'approved' && rr.author_name === 'Lu Xueqi', `${rr.status}/${rr.author_name}`);
+  check('站长回复 author_role=owner', rr.author_role === 'owner', String(rr.author_role));
   const denied = await post('/owner/submit', { intent: 'post', board: 'tea', title: '访客越权', body: 'x' }, { ip: ipOf(15), origin: BASE });
   check('访客 /owner/submit 401', denied.status === 401, String(denied.status));
   d1(`DELETE FROM mod_log WHERE target_type IN ('post','reply') AND target_id IN (${row.id}, (SELECT id FROM replies WHERE post_id = ${row.id}))`);
