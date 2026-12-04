@@ -499,27 +499,3 @@ export async function noteLogin(
     .bind(action, actorName, nowIso, ipH)
     .run();
 }
-
-/** 队顶那行「最近处理了什么」，只回动作与目标，不把内容再抄一遍进日志页。 */
-export async function recentActions(
-  db: D1Database,
-  limit = 8,
-): Promise<{ action: string; target_type: string; target_id: number; actor_name: string; created_at: string }[]> {
-  const rows = await db
-    .prepare(
-      `SELECT action, target_type, target_id, actor_name, created_at FROM mod_log
-        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss',
-                         'edit','owner_edit','owner_delete','owner_publish','owner_reply',
-                         'pin','unpin','feature','unfeature','identity_enable','identity_disable','login','logout')
-        ORDER BY id DESC LIMIT ?1`,
-    )
-    .bind(limit)
-    .all<Row>();
-  return rows.results.map((r) => ({
-    action: s(r, 'action'),
-    target_type: s(r, 'target_type'),
-    target_id: n(r, 'target_id'),
-    actor_name: s(r, 'actor_name'),
-    created_at: s(r, 'created_at'),
-  }));
-}

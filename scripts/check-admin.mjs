@@ -621,7 +621,6 @@ console.log('\n队列收敛与退出');
 {
   const tail = await get('/admin?level=0', admin, ipOf(12));
   check('队列只剩那条从没动过的干净帖', (tail.body.match(/class="qcard/g) ?? []).length === 1, String((tail.body.match(/class="qcard/g) ?? []).length));
-  check('最近处理列出了刚才的动作', tail.body.includes('最近处理') && tail.body.includes('#' + denyId1), (tail.body.match(/最近处理[\s\S]{0,200}/) ?? [''])[0].slice(0, 80));
   const noLogoutForm = tail.body.includes('action="/admin/logout"');
   check('页面上有退出表单', noLogoutForm);
   const logoutGet = await get('/admin/logout', admin, ipOf(12));

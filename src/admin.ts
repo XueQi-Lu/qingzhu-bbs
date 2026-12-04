@@ -39,7 +39,6 @@ import {
   pendingQueue,
   queueSize,
   queueStats,
-  recentActions,
   resolveReport,
   REPORT_ACTIONS,
   setPostFlag,
@@ -273,34 +272,12 @@ const DONE_LABEL: Record<string, string> = {
   identity_on: '开启站长身份',
   identity_off: '关闭站长身份',
 };
-const RECENT_LABEL: Record<string, string> = {
-  approve: '通过',
-  reject: '驳回',
-  delete: '删除',
-  auto_approve: '自动放行',
-  report_handle: '已处理',
-  report_dismiss: '已忽略',
-  edit: '编辑',
-  owner_edit: '站长内容编辑',
-  owner_delete: '站长内容删除',
-  owner_publish: '站长发布',
-  owner_reply: '站长回复',
-  pin: '置顶',
-  unpin: '取消置顶',
-  feature: '加精',
-  unfeature: '取消精华',
-  identity_enable: '开启站长身份',
-  identity_disable: '关闭站长身份',
-  login: '登录',
-  logout: '退出',
-};
 const TARGET_STATUS: Record<string, string> = {
   approved: '已过审',
   pending: '待审',
   rejected: '已驳回',
   deleted: '已删除',
 };
-const targetLabel = (type: string): string => (type === 'reply' ? '回复' : type === 'report' ? '举报' : type === 'site' ? '全站公告' : '帖');
 
 function reportCard(r: OpenReport, filters: QueueFilters): string {
   const href = targetHref({ kind: r.target_type, id: r.target_id, post_id: r.post_id, slug: r.slug });
@@ -413,12 +390,11 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
 
   const url = new URL(request.url);
   const filters = readFilters(url.searchParams);
-  const [queue, stats, reports, approved, recent] = await Promise.all([
+  const [queue, stats, reports, approved] = await Promise.all([
     pendingQueue(env.BBS_DB, filters),
     queueStats(env.BBS_DB),
     openReports(env.BBS_DB),
     approvedRecent(env.BBS_DB),
-    recentActions(env.BBS_DB, 8),
   ]);
   const notice = url.searchParams.get('done') ?? '';
   const doneLabel = Object.hasOwn(DONE_LABEL, notice) ? DONE_LABEL[notice] : '';
@@ -443,12 +419,8 @@ ${identityHtml(session)}
     <h2 id="reports">待处理举报（${stats.openReports}）</h2>
     <p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
     ${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
-  </div>
-  <section class="admin-col admin-recent">
-    <h2>最近处理</h2>
-    ${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}${a.actor_name ? ` · ${esc(a.actor_name)}` : ''}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
     <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
-  </section>
+  </div>
   <aside class="admin-side">
     ${approvedHtml(approved, boardNames)}
   </aside>

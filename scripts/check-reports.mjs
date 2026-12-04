@@ -410,7 +410,8 @@ console.log('\n审核台：处理 / 忽略 / 删除内容并结案');
   const openNow = d1(`SELECT COUNT(*) AS n FROM reports WHERE status = 'open'`)[0].n;
   const view2 = await get('/admin', admin, ipOf(1));
   check('举报计数随之更新', view2.body.includes(`待处理举报 ${openNow}`), (view2.body.match(/待处理举报 \d+/) ?? [''])[0]);
-  check('最近处理列出举报动作', view2.body.includes('举报 #9001'), (view2.body.match(/最近处理[\s\S]{0,240}/) ?? [''])[0].slice(0, 100));
+  const logView = await get('/admin/log', admin, ipOf(1));
+  check('管理日志列出举报动作', logView.body.includes('举报') && logView.body.includes('#9001'), (logView.body.match(/举报 #9001/) ?? [''])[0]);
 }
 
 // ---------------------------------------------------------------- 作者删帖
