@@ -26,7 +26,7 @@ export function esc(value: unknown): string {
 
 /** 改样式时同步 bump；线上静态资源可能被 CDN 缓存，URL 换版本才会立即取新。 */
 const PAGE_BINARY = binaryChars(40000);
-export const ASSET_VERSION = '20261204-b5.1';
+export const ASSET_VERSION = '20261205-b5.10';
 
 export interface PageInput {
   title: string;
@@ -64,7 +64,7 @@ ${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">
   </div>
 </header>
 ${path.startsWith('/admin') ? '' : `<div class="site-notice" role="note"><div class="shell"><span class="site-notice-label">全站公告</span><span>论坛已上线；静竹轩、武艺、心法、望月台开放发帖，藏经阁为只读精选。转帖请注明出处，标题写清楚。</span></div></div>`}
-<main class="shell">
+<main class="shell${path.startsWith('/admin') ? ' admin-shell' : ''}">
 ${body}
 </main>
 <footer class="foot">
