@@ -2,7 +2,7 @@
 
 日期：2026-12-05
 范围：`personal-bbs` 本地实现与本地 D1 验收。
-状态：B5.1–B5.6 **已推送至 `b5-admin-identity`**；B5.7 验收缓存收尾已本地提交，按本阶段约束**尚未推送**。**未合并 `main`，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
+状态：B5.1–B5.7 **已推送至 `b5-admin-identity`，并已创建 PR #1（目标 `main`）**；**PR 未合并，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
 
 ## 1. 迁移
 
@@ -55,8 +55,8 @@
 ## 3.2 B5.7 合并前验收收尾
 
 - 发现公开页会因 `bbs_owner`/`bbs_vid` 改变表单与编辑入口，补充 `private, no-store` + `Vary: Cookie`；匿名只读页仍保持 `must-revalidate`。
-- `check-admin-content` 补到 **82 / 0**（作者、举报、后台、无回复删除和附件 404）；`check-admin-identity` 补到 **57 / 0**（站长公开页缓存边界）。
-- `0011`/`0012` 尚未应用到生产；B5.7 验收提交按“不推送”约束留在本地，推送后再做合并。
+- `check-admin-content` 补到 **82 / 0**（作者、举报、后台、无回复删除和附件 404）；`check-admin-identity` 补到 **65 / 0**（站长、访客作者、匿名三类真实 HTTP 缓存头）。
+- `0011`/`0012` 尚未应用到生产；B5.7 已推送并纳入 PR #1，等待最终审查，不合并/不部署。
 
 ## 4. 审计
 
@@ -86,7 +86,7 @@
 - `npm run typecheck`：通过。
 - `check:admin`：**169 / 0**
 - `check:admin-content`：**82 / 0**
-- `check:admin-identity`：**57 / 0**
+- `check:admin-identity`：**65 / 0**
 - `check:local`：104 / 0
 - `check:write`：135 / 0
 - `check:security`：57 / 0

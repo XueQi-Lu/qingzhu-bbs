@@ -149,6 +149,11 @@ let owner = '';
   check('会话有过期时间', !!row.expires_at, String(row.expires_at));
   const pub = await get('/b/tea', admin);
   check('管理员登录后公开页仍是匿名表单', pub.body.includes('action="/submit"') && !pub.body.includes('action="/owner/submit"'));
+  const anonPage = await get('/b/tea');
+  const anonCache = anonPage.headers.get('cache-control') ?? '';
+  check('匿名页仍是 default public/must-revalidate', /public/.test(anonCache) && /must-revalidate/.test(anonCache), anonCache);
+  check('匿名页不套 private/no-store', !/private|no-store/i.test(anonCache), anonCache);
+  check('匿名页不发送 Vary: Cookie', !/cookie/i.test(anonPage.headers.get('vary') ?? ''), anonPage.headers.get('vary') ?? '');
   const onlyOwner = await get('/admin', owner);
   check('只有 bbs_owner 不能进后台', onlyOwner.status === 401, String(onlyOwner.status));
   const writeOnlyOwner = await get('/admin/write', owner);
@@ -185,6 +190,7 @@ let visitorPost = 0;
   const pub = await get('/b/tea', ownerCookie);
   check('站长 cookie 下公开表单切 owner', pub.body.includes('action="/owner/submit"') && !pub.body.includes('data-turnstile'));
   check('站长公开页 private/no-store', /private/.test(pub.headers.get('cache-control') ?? '') && /no-store/.test(pub.headers.get('cache-control') ?? ''), pub.headers.get('cache-control') ?? '');
+  check('站长公开页 Vary: Cookie', /cookie/i.test(pub.headers.get('vary') ?? ''), pub.headers.get('vary') ?? '');
 
   const res = await post('/owner/submit', {
     intent: 'post', board: 'tea', title: T.ownerPost, body: 'B53 站长正文。',
@@ -231,10 +237,17 @@ console.log('\n访客不能伪造站长');
     _t: String(now() - 60), 'cf-turnstile-response': TOKEN,
   }, '', BASE, ipOf(92));
   check('访客提交 303', visitor.status === 303, `${visitor.status} ${visitor.loc}`);
+  const visitorCookie = cookieValue(visitor.cookies, 'bbs_vid');
+  check('访客提交下发有效 bbs_vid', /^bbs_vid=[0-9a-f]{32}\.[0-9a-f]{64}$/.test(visitorCookie), visitorCookie.slice(0, 40));
   const row = d1(`SELECT id, author_name, author_hash, author_role FROM posts WHERE title=${q(T.visitorTamper)} LIMIT 1`)[0] ?? {};
   visitorPost = n(row.id);
   check('访客字段被忽略，角色仍 visitor', row.author_role === 'visitor', String(row.author_role));
   check('访客名字仍是系统别名', row.author_name !== 'Lu Xueqi' && row.author_hash !== 'owner', `${row.author_name}/${row.author_hash}`);
+  const authorPage = await get(`/post/${visitorPost}`, visitorCookie);
+  const authorCache = authorPage.headers.get('cache-control') ?? '';
+  check('访客作者页 private/no-store', /private/.test(authorCache) && /no-store/.test(authorCache), authorCache);
+  check('访客作者页 Vary: Cookie', /cookie/i.test(authorPage.headers.get('vary') ?? ''), authorPage.headers.get('vary') ?? '');
+  check('访客作者页显示自己的编辑入口', authorPage.body.includes('/edit?kind=post') || authorPage.body.includes('编辑'), '');
 
   // 站长可以回复其他访客的主题，仍固定 owner。
   const other = await post('/owner/submit', { intent: 'reply', post: String(visitorPost), body: T.ownerOtherReply }, ownerCookie, BASE, ipOf(90));

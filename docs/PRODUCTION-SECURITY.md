@@ -224,7 +224,7 @@ R2 图片备份：
 
 现状（2026-12-05）：生产 D1 `bbs` 在 APAC，账本 `d1_migrations` **10 条**（`0001–0010` 全部应用）。`0003–0006` 的 `ALTER` 已执行，不能重跑；`0009_short_board_notices.sql`、`0010_thread_features.sql` 已应用，`posts.views`/`posts.edited_at`、`replies.edited_at`/`replies.parent_reply_id` 已核对存在。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产；其产物已移到 `migrations-local/`，不能再放回 `migrations/`，否则 Wrangler 会把它列为待应用迁移。B4.16 对账时远端输出 `No migrations to apply!`；仓库加入 B5 的 `0011`/`0012` 后，未部署前远端会显示这两条待应用，属预期。
 
-B5 在仓库新增了两条迁移，**只在本地 D1 应用，生产尚未应用**：
+B5 在 `b5-admin-identity` / PR #1 新增了两条迁移，**只在本地 D1 应用，生产尚未应用；PR 未合并、未部署**：
 
 - `0011_admin_identity.sql`：加 `posts.author_role`/`replies.author_role`，并从 `mod_log` 的 owner 日志回填历史站长内容。
 - `0012_admin_sessions.sql`：建 `admin_sessions`，给 `mod_log` 加 `actor_name`。
