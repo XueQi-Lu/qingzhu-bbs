@@ -56,6 +56,7 @@ import {
   type ReportAction,
 } from './moderation';
 import { reasonLabel, targetHref } from './reports';
+import { adminNav } from './admin-nav';
 
 const SESSION_TTL_SECONDS = 8 * 3600;
 /** 口令只有管理员知道，猜中的概率≈0，所以限流是为了挡住「脚本一直撞」而不是「撞对」。 */
@@ -427,7 +428,8 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
   const boardNames = new Map(stats.boards.map((bd) => [bd.id, bd.name]));
 
   const body = `<h1>待审队列</h1>
-<p class="actbar"><a class="btn" href="/admin/write">写文章（望月台）</a></p>
+${adminNav('queue')}
+<p class="actbar"><a class="btn" href="/admin/write">写文章</a></p>
 ${done}
 <p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
 ${filtersHtml(filters, stats)}

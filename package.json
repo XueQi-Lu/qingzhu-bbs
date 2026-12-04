@@ -17,6 +17,7 @@
     "check:injection": "node scripts/check-injection.mjs",
     "check:write": "node scripts/check-write.mjs",
     "check:admin": "node scripts/check-admin.mjs",
+    "check:admin-content": "node scripts/check-admin-content.mjs",
     "check:reports": "node scripts/check-reports.mjs",
     "check:media": "node scripts/check-media.mjs",
     "check:security": "node scripts/check-security.mjs",

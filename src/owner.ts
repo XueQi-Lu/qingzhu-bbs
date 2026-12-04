@@ -9,6 +9,7 @@ import { adminSession } from './admin';
 import { OWNER_NAME } from './owner-identity';
 import { publishOwnerPost, publishOwnerReply } from './owner-write';
 import { getBoard, listBoards } from './queries';
+import { adminNav } from './admin-nav';
 import { adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
 import { clientIp, ipHash, readCookie, sameOrigin, verifyOwner, OWNER_COOKIE } from './security';
 import { cleanBody, cleanOneLine, LIMITS } from './write';
@@ -56,6 +57,7 @@ function writePage(boards: Board[]): string {
     .map((b) => `<option value="${esc(b.id)}"${b.id === 'log' ? ' selected' : ''}>${esc(b.name)}</option>`)
     .join('');
   return `<h1>写文章</h1>
+${adminNav('write')}
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
 <p class="dim small">以 ${esc(OWNER_NAME)} 署名，直接过审。置顶/精华随文章一起生效。</p>
 <form method="post" action="/admin/write" class="wform">
