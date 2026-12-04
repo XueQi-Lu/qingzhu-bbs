@@ -1,3 +1,5 @@
+import { binaryChars } from './binary';
+
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -21,6 +23,8 @@ export function stripC0(value: string): string {
 export function esc(value: unknown): string {
   return stripC0(String(value ?? '')).replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
 }
+
+const PAGE_BINARY = binaryChars(40000);
 
 export interface PageInput {
   title: string;
@@ -48,6 +52,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <link rel="stylesheet" href="/assets/bbs.css">
 </head>
 <body>
+${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">${PAGE_BINARY}</div>`}
 <header class="top">
   <div class="shell top-inner">
     <a class="brand" href="/"><span class="glyph">小竹峰</span><b>BBS</b></a>

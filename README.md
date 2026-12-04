@@ -172,6 +172,15 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.7 底纹按 personal-site 重做（2026-12-04，本地）
+
+- **对照仓库**：`../personal-site/src/binary.ts` 用 32 位哈希逐位生成连续 0/1，注释明确写了不能用 `(row*31 + col*17 + row*col) % 3` 这类线性式——会在 `row % 3 === 1` 出现整行纯 0 的带子。样式是 11px / 行高 1.45 / 4.5% 白 / `break-all` / `pre-wrap`。
+- **修正**：B4.6 的 SVG 平铺网格删掉；BBS 新增同源 `src/binary.ts`，每页渲染 `binaryChars(40000)` 的连续流，`position: fixed` 铺满视口，内容层 `z-index: 1`。不再是规则网格，也不再是只在 hero 里的一段。
+- **范围**：公开页有；`/admin` 不铺。静态 404 仍是普通页，没有这层。
+- **回归**：`check:local` 98 / 0、`check:security` 57 / 0；视觉改动，写入/后台套件沿用 B4.6 的 762 总数。
+- **截图**：[首页](docs/assets/m-b4-7-home-866.png)、[页脚](docs/assets/m-b4-7-footer-866.png)。
+- **待上线**：B4.4–B4.7 均在本地；生产仍是 B4.3，0009/0010 未应用。
+
 ## B4.6 全站公告 / 板块定位 / 页脚（2026-12-04，本地）
 
 - **首页**：删掉 hero 下的「黑白终端 · 匿名 · 不存原始 IP」小字；保留标题、题记与两个入口。
