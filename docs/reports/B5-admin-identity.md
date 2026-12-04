@@ -93,7 +93,18 @@
 6. 生产未部署 B5：生产管理员真实登录、生产身份开关、生产 D1 迁移仍待部署阶段验收。
 7. 本地 dev 的 D1 偶发 `fetch failed`/internal error 是工具链瞬时失败，重跑即过；测试脚本已按真实现象保留，不做吞错。
 
-## 8. 部署前步骤（未执行）
+## 8. 主要修改文件
+
+- 迁移：`migrations/0011_admin_identity.sql`、`migrations/0012_admin_sessions.sql`
+- 身份/写入：`src/owner-identity.ts`、`src/owner-write.ts`、`src/author.ts`、`src/write.ts`、`src/owner.ts`、`src/security.ts`
+- 管理/会话：`src/admin.ts`、`src/admin-session.ts`、`src/admin-identity.ts`、`src/admin-content.ts`、`src/admin-log.ts`、`src/admin-nav.ts`、`src/moderation.ts`
+- 读模型/展示：`src/queries.ts`、`src/pages.ts`、`src/render.ts`
+- 路由：`functions/admin/{content,identity,log,logout,write}.ts`、`functions/admin/image/[id].ts`、`functions/owner/submit.ts`
+- 资产：`public/assets/bbs.20261204-b5.1.css`、`public/favicon.20261204-b5.1.*`、`public/404.html`
+- 测试/脚本：`scripts/check-admin.mjs`、`scripts/check-admin-content.mjs`、`scripts/check-admin-identity.mjs`、`scripts/check-readonly.mjs`、`package.json`
+- 文档：`README.md`、`docs/PRODUCTION-SECURITY.md`、本报告
+
+## 9. 部署前步骤（未执行）
 
 1. 确认 `wrangler d1 migrations list bbs --remote` 只有 `0011`/`0012` 待应用。
 2. 经明确授权后按顺序应用 `0011` → `0012`。
