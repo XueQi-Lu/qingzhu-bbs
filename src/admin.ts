@@ -394,7 +394,7 @@ function identityHtml(session: AdminSession): string {
   const on = session.ownerMode;
   return `<section id="identity" class="identity-box">
 <h2>公开身份</h2>
-<p>公开身份：<b>${on ? '站长模式' : '匿名模式'}</b></p>
+<p><b>${on ? '站长模式' : '匿名模式'}</b></p>
 <p class="dim small">${on
     ? `公开页会以 ${esc(ADMIN_ACTOR_NAME)} [站长] 署名，直接发布；后台权限不变。`
     : '公开页仍按普通匿名访客显示；后台权限不受影响。'}</p>
@@ -430,9 +430,10 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
   const body = `<h1>待审队列</h1>
 ${adminNav('queue')}
 ${done}
+${identityHtml(session)}
 <div class="admin-grid">
   <div class="admin-col">
-    ${identityHtml(session)}
+    <h2 class="admin-col-title">待审内容</h2>
     <p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
     ${filtersHtml(filters, stats)}
     <p class="dim small">排序：命中等级从重到轻，同级按提交时间从早到晚。本页不分页渲染 Markdown，看到的是原文。</p>

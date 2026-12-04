@@ -263,7 +263,7 @@ let ownerCookie = '';
   check('本地 http 下不加 Secure', !/Secure/i.test(attrs), attrs);
   const seen = await get('/admin', admin, ipOf(12));
   check('带上会话能看队列', seen.status === 200, String(seen.status));
-  check('审核台显示公开身份默认为匿名', seen.body.includes('公开身份：<b>匿名模式'), '');
+  check('审核台显示公开身份默认为匿名', seen.body.includes('<b>匿名模式</b>'), '');
   const forged = await get('/admin', 'bbs_admin=' + 'f'.repeat(32) + '.' + (NOW_TS() + 3600) + '.' + '0'.repeat(64), ipOf(12));
   check('签名不对的 cookie 401', forged.status === 401, String(forged.status));
   const expPast = String(NOW_TS() - 10);
@@ -281,7 +281,7 @@ let ownerCookie = '';
   const ownerAttrs = idOn.cookies.find((c) => c.startsWith('bbs_owner=')) ?? '';
   check('owner cookie Path=/ + HttpOnly + SameSite=Lax', /Path=\//i.test(ownerAttrs) && !/Path=\/admin/i.test(ownerAttrs) && /HttpOnly/i.test(ownerAttrs) && /SameSite=Lax/i.test(ownerAttrs), ownerAttrs);
   const identityOn = await get('/admin', admin, ipOf(12));
-  check('审核台显示站长模式', identityOn.body.includes('公开身份：<b>站长模式'), '');
+  check('审核台显示站长模式', identityOn.body.includes('<b>站长模式</b>'), '');
 }
 
 // ---------------------------------------------------------------- 站长发文

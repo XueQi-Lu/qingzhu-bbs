@@ -176,7 +176,7 @@ const KAOMOJI = [
   '(・ω・)ノ',
 ];
 
-function toolbarHtml(): string {
+export function toolbarHtml(): string {
   const md = MD_TOOLS.map(
     ([value, label, mode]) => `<button type="button" class="tool" data-${mode}="${esc(value)}">${esc(label)}</button>`,
   ).join('');

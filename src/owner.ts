@@ -10,7 +10,8 @@ import { OWNER_NAME } from './owner-identity';
 import { publishOwnerPost, publishOwnerReply } from './owner-write';
 import { getBoard, listBoards } from './queries';
 import { adminNav } from './admin-nav';
-import { adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
+import { ASSET_VERSION, adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
+import { toolbarHtml } from './pages';
 import { clientIp, ipHash, sameOrigin } from './security';
 import { cleanBody, cleanOneLine, LIMITS } from './write';
 import { readUrlEncoded } from './forms';
@@ -56,17 +57,34 @@ function writePage(boards: Board[]): string {
   const options = boards
     .map((b) => `<option value="${esc(b.id)}"${b.id === 'log' ? ' selected' : ''}>${esc(b.name)}</option>`)
     .join('');
-  return `<h1>写文章</h1>
+  return `<h1>站长发帖</h1>
 ${adminNav('write')}
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
-<p class="dim small">以 ${esc(OWNER_NAME)} 署名，直接过审。置顶/精华随文章一起生效。</p>
-<form method="post" action="/admin/write" class="wform">
-  <label>板块<select name="board">${options}</select></label>
-  <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required></label>
-  <label>正文<textarea name="body" rows="14" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
-  <p><label><input type="checkbox" name="pinned" value="1"> 置顶</label> <label><input type="checkbox" name="featured" value="1"> 精华</label></p>
-  <button type="submit">发布文章</button>
-</form>`;
+<div class="admin-write-head">
+  <p class="dim small">固定以 ${esc(OWNER_NAME)} 署名，直接过审；置顶/精华随文章一起生效。</p>
+  <p class="hero-tags"><span class="tag">固定署名</span><span class="tag">跳过待审</span><span class="tag">支持 Markdown</span></p>
+</div>
+<form method="post" action="/admin/write" class="wform admin-write-form">
+  <div class="admin-write-main">
+    <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
+    ${toolbarHtml()}
+    <label>正文<textarea name="body" rows="18" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
+  </div>
+  <aside class="admin-write-side">
+    <section class="admin-write-card">
+      <h2>发布设置</h2>
+      <label>板块<select name="board">${options}</select></label>
+      <p class="checks"><label><input type="checkbox" name="pinned" value="1"> 置顶</label><label><input type="checkbox" name="featured" value="1"> 精华</label></p>
+    </section>
+    <section class="admin-write-card">
+      <h2>署名</h2>
+      <p>${esc(OWNER_NAME)} <span class="tag role-owner">[站长]</span></p>
+      <p class="dim small">作者身份由服务端固定，不经过匿名别名。</p>
+    </section>
+    <button class="btn admin-write-submit" type="submit">发布文章</button>
+  </aside>
+</form>
+<script src="/assets/compose.${ASSET_VERSION}.js" defer></script>`;
 }
 
 export async function handleOwnerWrite(env: Env, request: Request): Promise<Response> {
