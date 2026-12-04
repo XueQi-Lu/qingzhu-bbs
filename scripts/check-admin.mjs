@@ -76,7 +76,7 @@ const T = {
   reply2: 'admin验收回二',
 };
 const B = {
-  clean: 'admin验收D正文。这段没有任何命中词，队列里不该出现标记。',
+  clean: 'admin验收D正文。这段没有任何命中词，队列里不该出现标记。https://example.com/clean-post',
   deny1: bodyWith('admin验收A正文一', denyPick.term),
   deny2: bodyWith('admin验收B正文二', deny2),
   prio: bodyWith('admin验收C正文', prioPick.term),
@@ -87,7 +87,7 @@ const B = {
 function d1(sql) {
   let out;
   try {
-    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs-local', '--local', '--command', sql, '--json'], {
+    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs', '--local', '--command', sql, '--json'], {
       encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     });
   } catch (err) {

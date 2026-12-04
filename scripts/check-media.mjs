@@ -5,7 +5,7 @@
 // 说明：
 //   · 图片走真实 multipart /submit，R2 是本地绑定；附件行从 D1 查，公开/审核两条图路由分开验。
 //   · IP 用 192.0.2.60~79，避开 check:reports 的 192.0.2.1~41。
-//   · 回帖自动放行：无图、无链接、零命中 → approved；带链接/带图/主题帖 → pending。
+//   · 自动放行：无图、无链接、零命中的主题与回复 → approved；带链接/带图/命中词 → pending。
 //   · EXIF/PNG 文本块既做单元测试（直接 import src/media.ts），也做一次真实上传→审核→取图。
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,7 @@ for (const ip of probeIps) probeHashes.push(q(await ipHashOf(ip)));
 function d1(sql) {
   let out;
   try {
-    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs-local', '--local', '--command', sql, '--json'], {
+    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs', '--local', '--command', sql, '--json'], {
       encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     });
   } catch (err) {
@@ -207,7 +207,7 @@ console.log('\n发帖表单：图片 + 工具栏 + 颜文字');
   check('颜文字至少 16 个', (tea.body.match(/class="tool" data-insert="/g) ?? []).length >= 16, String((tea.body.match(/class="tool" data-insert="/g) ?? []).length));
   check('加载本站 compose.js', tea.body.includes('src="/assets/compose.js"'));
   check('CSP 放行 self 脚本', (tea.headers.get('content-security-policy') ?? '').includes("script-src 'self'"));
-  check('主题帖提示一律先审', tea.body.includes('主题帖一律先审'));
+  check('主题页写明干净主题自动发布', tea.body.includes('干净主题会直接发布'));
   const post = await get('/post/2');
   check('回帖表单也有图片与工具栏', post.body.includes('enctype="multipart/form-data"') && post.body.includes('src="/assets/compose.js"'));
   check('回帖提示自动放行口径', post.body.includes('无图、无链接、无命中词'));
@@ -288,9 +288,9 @@ console.log('\n回帖自动放行与图片审核');
   check('图回复出现在楼里', page.body.includes(replyBody) && page.body.includes(`src="/img/${rAtt.id}"`));
 
   const topic = await upload({ intent: 'post', board: 'tea', title: '媒体验收纯文本主题', body: '媒体验收纯文本正文。' }, null, { ip: ipOf(71) });
-  check('纯文本主题仍待审', topic.done === '1', topic.done);
-  check('主题帖状态 pending', d1(`SELECT status FROM posts WHERE title = '媒体验收纯文本主题'`)[0]?.status === 'pending');
-  check('主题帖不在板块页', !(await get('/b/tea')).body.includes('媒体验收纯文本主题'));
+  check('干净纯文本主题自动发布', topic.done === 'live', topic.done);
+  check('主题帖状态 approved', d1(`SELECT status FROM posts WHERE title = '媒体验收纯文本主题'`)[0]?.status === 'approved');
+  check('自动主题出现在板块页', (await get('/b/tea')).body.includes('媒体验收纯文本主题'));
 
   const foldBody = '媒体验收折叠回复\n\n:::fold 点开看\n**折叠粗体**\n:::';
   const fold = await upload({ intent: 'reply', post: String(FLOOR), body: foldBody }, null, { ip: ipOf(72) });

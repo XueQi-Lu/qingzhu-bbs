@@ -36,7 +36,7 @@ function heroHtml(): string {
   <div class="hero-inner">
     <h1 class="hero-title"><span>小竹峰</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
-    <p class="hero-sub">黑白终端 · 主题与图片先审 · 干净纯文本回复自动放行 · 不存原始 IP</p>
+    <p class="hero-sub">黑白终端 · 图片/链接/命中词先审 · 干净主题与回复自动放行 · 不存原始 IP</p>
     <p class="hero-actions"><a class="cta solid" href="/b/tea">进入静竹轩</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>
 </section>`;
@@ -199,7 +199,7 @@ function writeFormHtml(
     : '<p class="notice err">人机验证未配置。</p>';
   const policy =
     form.intent === 'post'
-      ? '主题帖一律先审；带图片的回复也先审。'
+      ? '无图、无链接、无命中词的干净主题会直接发布；图片、链接与命中词进待审。'
       : '无图、无链接、无命中词的纯文本/颜文字回复会直接发布；其余进待审。';
   const imageField = write.mediaOpen
     ? `<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>

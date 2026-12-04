@@ -32,7 +32,7 @@ async function sha256Hex(s) {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
 }
 function d1(sql) {
-  const out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs-local', '--local', '--command', sql, '--json'], {
+  const out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs', '--local', '--command', sql, '--json'], {
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
   });

@@ -2,8 +2,8 @@
  * M-B2 写入通道：发帖与回帖的唯一入口。
  *
  * 口径（都是本地实测过的行为，见 README 的 M-B2 记录）：
- *   1. 主题帖、带图/带链接/命中词的回复落 `pending`；只有无图、无链接、零命中的纯文本回复
- *      才自动 `approved`。前台始终只读 approved。
+ *   1. 带图、带链接、命中词的主题/回复落 `pending`；无图、无链接、零命中的干净主题与
+ *      纯文本回复自动 `approved`。前台始终只读 approved。
  *   2. 校验全在服务端：Turnstile 由这里向 siteverify 验，不信浏览器任何一句话。
  *   3. 超限退回而不是静默截断——把作者写的话剪掉再存进库，等于替他说谎。
  *   4. 一次提交恰好两次 D1 查询：一条 SELECT 把板块状态和所有额度桶一起读完，再加一次 INSERT。
@@ -295,11 +295,11 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     image = { kind, bytes };
   }
 
-  // 只回帖自动：主题帖、图片、带链接、命中词一律待审。
-  // 「带链接」按 http(s):// 粗判，宁可让链接帖多过一道人工，也不让新广告域名直接上线。
-  const auto = intent === 'reply' && !image && hit.level === 0 && !LINK.test(body);
-  const status = auto ? 'approved' : 'pending';
-  const approvedAt = auto ? nowIso : null;
+  // 干净主题与干净回复都自动放行：无图、无链接、词表零命中。
+  // 「带链接」按 http(s):// 粗判，标题和正文都看；宁可让链接内容多过一道人工。
+  const autoApprove = !image && hit.level === 0 && !LINK.test(title) && !LINK.test(body);
+  const status = autoApprove ? 'approved' : 'pending';
+  const approvedAt = autoApprove ? nowIso : null;
 
   let stored: StoredImage | null = null;
   if (image) {
@@ -311,8 +311,8 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     }
   }
 
-  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, flags, flag_level)
-                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)`;
+  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
   const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`;
   const attachSql = `INSERT INTO attachments (target_type, target_id, r2_key, mime, bytes, created_at)
@@ -320,17 +320,25 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
 
   try {
     if (intent === 'post') {
-      const insert = env.BBS_DB.prepare(postSql).bind(
-        boardId, title, body, shownNick, aHash, ipH, null, nowIso, flags, flagLevel,
-      );
+      const stmts = [
+        env.BBS_DB.prepare(postSql).bind(
+          boardId, title, body, shownNick, aHash, ipH, null, status, nowIso, approvedAt, flags, flagLevel,
+        ),
+      ];
       if (stored) {
-        await env.BBS_DB.batch([
-          insert,
-          env.BBS_DB.prepare(attachSql).bind('post', stored.key, stored.mime, stored.bytes, nowIso),
-        ]);
-      } else {
-        await insert.run();
+        stmts.push(env.BBS_DB.prepare(attachSql).bind('post', stored.key, stored.mime, stored.bytes, nowIso));
       }
+      if (autoApprove) {
+        stmts.push(
+          env.BBS_DB
+            .prepare(
+              `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
+               VALUES ('auto_approve', 'post', last_insert_rowid(), 'system', 'clean_topic', ?1, ?2)`,
+            )
+            .bind(nowIso, ipH),
+        );
+      }
+      await env.BBS_DB.batch(stmts);
     } else {
       const stmts = [
         env.BBS_DB
@@ -340,7 +348,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
       if (stored) {
         stmts.push(env.BBS_DB.prepare(attachSql).bind('reply', stored.key, stored.mime, stored.bytes, nowIso));
       }
-      if (auto) {
+      if (autoApprove) {
         stmts.push(
           env.BBS_DB.prepare(
             `UPDATE posts SET
@@ -375,7 +383,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   const targetUrl = intent === 'post' ? `/b/${boardId}` : c.target_slug ? `/log/${c.target_slug}` : `/post/${targetId}`;
   const headers: Record<string, string> = {};
   if (newVid) headers['Set-Cookie'] = visitorCookie(await signVisitor(salt, newVid), secureCookies(env, request));
-  return redirect(`${targetUrl}?done=${auto ? 'live' : '1'}`, headers);
+  return redirect(`${targetUrl}?done=${autoApprove ? 'live' : '1'}`, headers);
 }
 
 function notFoundSubmit(): Response {

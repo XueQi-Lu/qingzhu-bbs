@@ -156,7 +156,7 @@ async function get(path) {
 function d1(sql) {
   let out;
   try {
-    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs-local', '--local', '--command', sql, '--json'], {
+    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs', '--local', '--command', sql, '--json'], {
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -298,13 +298,13 @@ console.log('\n内容校验 / 目标合法性');
 }
 
 // ---------------------------------------------------------------- 放行类
-console.log('\n正常提交（先审后放）');
+console.log('\n正常提交（干净主题自动放行）');
 let happyAuthorHash = '';
 let happyVid = '';
 {
   const ok = await submit({}, { ip: ipOf(S.happyThread) });
   check('发帖 303', ok.status === 303, String(ok.status));
-  check('回到板块页并带 done=1', ok.path === '/b/tea' && ok.code === 'done', `${ok.path} ${ok.code}`);
+  check('干净主题自动发布，回到板块页带 done=live', ok.path === '/b/tea' && ok.done === 'live', `${ok.path} ${ok.done}`);
   check('响应缓存策略 no-store', (ok.res.headers.get('cache-control') ?? '').includes('no-store'), ok.res.headers.get('cache-control') ?? '');
   check('跳转响应也带 CSP', (ok.res.headers.get('content-security-policy') ?? '').includes("default-src 'none'"));
   const cookie = ok.cookies[0] ?? '';
@@ -320,7 +320,7 @@ let happyVid = '';
   const xss = await submit(
     {
       title: '写入验收 XSS 探针',
-      body: '<script>alert(1)</script>\n<img src=x onerror=alert(2)>\n[ javascript 链接 ](javascript:alert(3))\n\n\n\n\n四个空行以上要压掉',
+      body: '<script>alert(1)</script>\n<img src=x onerror=alert(2)>\n[ javascript 链接 ](javascript:alert(3))\nhttps://example.com/xss-probe\n\n\n\n\n四个空行以上要压掉',
     },
     { ip: ipOf(S.xssBody) },
   );
@@ -382,6 +382,8 @@ for (const [name, n] of Object.entries(S)) {
 cols.push(`(SELECT title FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.cleanTitle)))} LIMIT 1) AS clean_title`);
 cols.push(`(SELECT body_md FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.xssBody)))} LIMIT 1) AS xss_body`);
 cols.push(`(SELECT status FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) AS happy_status`);
+cols.push(`(SELECT approved_at FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) AS happy_approved_at`);
+cols.push(`(SELECT actor || '/' || reason FROM mod_log WHERE action = 'auto_approve' AND target_type = 'post' AND target_id = (SELECT id FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) LIMIT 1) AS happy_auto_actor`);
 cols.push(`(SELECT author_name FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) AS happy_author`);
 cols.push(`(SELECT slug FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) AS happy_slug`);
 cols.push(`(SELECT nick_hash FROM posts WHERE ip_hash = ${q(await ipHashOf(ipOf(S.happyThread)))} LIMIT 1) AS happy_nick_hash`);
@@ -412,7 +414,9 @@ for (const [name, n] of Object.entries(S)) {
 check('标题里换行/连续空白/零宽字符全压平', row.clean_title === '标题 带 换行 和 空白', JSON.stringify(row.clean_title));
 check('正文原样入库（写入层不预转义）', String(row.xss_body).includes('<script>alert(1)</script>'), JSON.stringify(row.xss_body).slice(0, 60));
 check('正文连续空行压到三个以内', !/\n{4}/.test(String(row.xss_body)), JSON.stringify(String(row.xss_body).slice(-24)));
-check('新帖一律 pending', row.happy_status === 'pending', String(row.happy_status));
+check('干净新帖自动 approved', row.happy_status === 'approved', String(row.happy_status));
+check('干净新帖写了 approved_at', !!row.happy_approved_at, String(row.happy_approved_at));
+check('主题自动放行记 auto_approve', row.happy_auto_actor === 'system/clean_topic', String(row.happy_auto_actor));
 check('全匿名自动分配武侠别名', row.happy_author === aliasFor(happyVid), `${row.happy_author} vs ${aliasFor(happyVid)}`);
 check('论坛帖 slug 存 NULL', row.happy_slug === null, String(row.happy_slug));
 check('全匿名不再写 nick_hash', row.happy_nick_hash === null, String(row.happy_nick_hash));
@@ -434,6 +438,8 @@ check('log 帖也能收到待审回复', Number(row.log_reply_rows) === 1, Strin
 // ---------------------------------------------------------------- 回帖自动放行的前台结果
 console.log('\n回帖自动放行');
 {
+  const tea = await get('/b/tea');
+  check('自动放行主题出现在板块页', tea.body.includes('写入验收默认标题'), '');
   const p3 = await get('/post/3');
   check('自动放行回复出现在前台', p3.body.includes(AUTO_MARK), (p3.body.match(/自动放行[\s\S]{0,20}/) ?? [''])[0]);
   check('帖子页回复数为 1', p3.body.includes('1 回复'), (p3.body.match(/\d+ 回复/) ?? [''])[0]);
@@ -446,7 +452,7 @@ console.log('\n回帖自动放行');
 // ---------------------------------------------------------------- 前台看不见 pending
 console.log('\npending 内容不得出现在任何前台出口');
 {
-  const titles = ['写入验收默认标题', '写入验收 XSS 探针', '写入验收自动别名', '标题 带 换行 和 空白'];
+  const titles = ['写入验收 XSS 探针'];
   for (const [label, path] of [['板块页', '/b/tea'], ['主板', '/'], ['RSS', '/rss.xml'], ['sitemap', '/sitemap.xml']]) {
     const r = await get(path);
     const leaked = titles.filter((t) => r.body.includes(t));

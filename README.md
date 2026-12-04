@@ -10,7 +10,7 @@
 - **公告**：每块板块一段纯文本公告，显示在板块页顶部；管理员在 `/admin` 编辑，留空即撤下。
 - **置顶/精华**：帖子有 `pinned` / `featured` 两个标记；管理员在审核台切换，公开列表和帖子页显示 ▲ / ★ 徽标。
 - **全匿名，系统分配别名**。没有昵称输入：显示名由发帖时服务端下发的那枚签名 cookie（`bbs_vid`）决定，系统从中分配一个武侠风别名（如「横笛行者」「空山刀客」），同一浏览器稳定、换 cookie 就换人。别名只是签名档，不是身份；能证明「这条是我发的」的仍只有那枚 cookie，用途限于删自己的贴。
-- **先审后放，回帖例外**：主题帖与所有图片一律 `pending`；纯文本/颜文字回复只要无图、无链接、零命中就直接 `approved`，其余回复仍待审。前台查询只取 `approved`。
+- **先审后放，干净内容自动发布**：图片、链接与词表命中一律 `pending`；无图、无链接、零命中的干净主题与纯文本/颜文字回复直接 `approved`。前台查询只取 `approved`。
 - **图片**：每条帖子/回复 1 张，JPEG/PNG/WebP/GIF，单张 ≤2 MB；服务端 magic 嗅探、JPEG/PNG 剥 EXIF/GPS、R2 存字节、D1 存附件；未过审的图公开侧一律 404。
 - **发帖工具栏**：8 个 Markdown 命令（含内容折叠 `:::fold`）+ 16 个颜文字，常显在正文上方；由本站静态 `compose.js` 在光标处插入；这是页面唯一的自有 JS，读帖仍然不需要 JS。内容折叠渲染成原生 `<details>`，不额外交互脚本。
 - **审核走三桶字库**：`deny`（色情/暴恐/涉枪涉爆）、`priority`（政治/反动/民生/贪腐/疫情/广告/其他）、`allow`（我们自己的减除表）。**命中只排队、不等于判完**，政治类一律不因词表判负；词库细节见下面的「审核词库从哪来」。
@@ -83,6 +83,7 @@ migrations/       D1 的 SQL，按序号应用
   0005_attachments.sql  attachments（target_type/target_id/r2_key/mime/bytes）+ 每目标唯一索引
   0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
   0007_boards_rebrand.sql  显示名改静竹轩/武艺/望月台、新增心法与藏经阁、日志 ord 顺延
+  0008_auto_topic_notice.sql  干净主题自动放行后的板块公告文案
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -134,7 +135,7 @@ wrangler.json     Pages 生产绑定：D1 正式库 bbs、R2 bbs-media；本地 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars       # 本地密钥只在 .dev.vars；它已被 Git 忽略
-npm run db:reset:local               # 清 .wrangler/state、对本地 bbs 模拟库建 0001–0007 表
+npm run db:reset:local               # 清 .wrangler/state、对本地 bbs 模拟库建 0001–0008 表
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -168,14 +169,23 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
-## B4.2 部署：Pages 构建绑定与生产资源（2026-12-04，进行中）
+## B4.3 干净主题也自动放行（2026-12-04，本地）
+
+- **口径**：`src/write.ts` 的自动放行从「只回帖」扩到「主题 + 回复」。条件仍是：无图片、标题与正文都不含 `http(s)://`、词表零命中。图片、链接、命中词仍 `pending`。
+- **审计**：自动主题写 `approved_at`，同一次 batch 写 `mod_log(action=auto_approve, target_type=post, reason=clean_topic)`；回帖仍是 `clean_reply`。
+- **文案**：hero、跑马灯、页脚、发帖表单提示都改成「图片/链接/命中词先审，干净主题与回复自动放行」；`0008_auto_topic_notice.sql` 更新五块板块里需要改的公告，本地迁移链现在是 `0001–0008`。**生产 D1 还没有应用 0008**，部署时再补。
+- **回归**：`check:write` **135 / 0**（新增主题 approved/approved_at/mod_log 与前台可见）、`check:media` 76 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:local` 97 / 0、`check:security` 50 / 0；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。合计 718（含未重跑两项）。
+- **界面**：本轮只改了政策文案；视觉部分等你指出具体位置再动，不先猜。
+
+## B4.2 部署：Pages 构建绑定与生产资源（2026-12-04，已上线）
 
 - **Pages 构建读 `wrangler.json`**：首次 Git 构建报 `D1 binding 'BBS_DB' references database '0000…'`，因为仓库里只有本地占位 UUID。已把 `wrangler.json` 改成生产绑定（D1 `bbs`、R2 `bbs-media`），本地命令一律带 `--local`，不碰远端。
 - **D1 / R2 已建**：D1 `bbs` 在 APAC（原 WNAM 空库已删），`bbs-media` R2 桶已建；只用 7 份已跟踪迁移建库，`d1_migrations` 7 条，`posts/replies=0`。本地 `0004_import_logs.sql` 未上生产，望月台暂空。
 - **本地配置不另开文件**：`wrangler pages dev` 不支持 `--config` 自定义路径，因此本地与生产共用一份 `wrangler.json`，靠 `--local` 隔离；本地库名改为 `bbs`，测试库已重置。
 - **迁移脚本**：`db:migrate:remote` 改为直接失败的保护命令，生产只走 `d1_migrations` 账本。
 - **回归**：`tsc` 干净；`check:security` 50 / 0；`check:local` 97 / 0。
-- **待完成**：Pages 项目从 GitHub 构建、Production Secrets（`BBS_ENV/AUTH_SALT/ADMIN_KEY/Turnstile`）、自定义域 `bbs.luxueqi.cc.cd`。绑定修复需要推到 `main` 触发 Pages 重建；在 Secrets 配好前，站点是只读状态。
+- **线上冒烟（2026-12-04）**：`b275e44` 构建 Active；`bbs.luxueqi.cc.cd` 首页/板块 200，发帖表单和正式 Turnstile 出现；缺 token 的提交 303 到 `?e=turnstile` 且不落库；`/admin` 401、登录页 200；`/img/1` 404；CSP 等安全头在。Secrets、Turnstile 和自定义域已生效。
+- **后续**：B4.3 干净主题自动放行仍在本地，待推并补生产 `0008`；测试帖 `#1` 是旧口径下留下的 pending。
 
 ## B4.1 生产安全审计与部署基线（2026-12-04，本地）
 
@@ -384,7 +394,9 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.10 | 收掉装饰性副标题，窗口/页头标题改为说明类 | 完成（本地，未推）。总 658；check:local 92 / 首页+热榜+技术区 866 三张 |
 | M-B3.11 | 板块调整：技术→武艺、新开心法、顶部导航只留回草阁 | 完成（本地，未推）。总 663；check:local 97；三张 866 截图 |
 | M-B3.12 | 改名小竹峰 BBS；茶馆→静竹轩、日志→望月台、归档区→藏经阁；页脚免责居中重写 | 完成（本地，已推 c9b3a20）。总 663；四张 866 截图 |
-| B4.1 | 生产安全审计：密钥隔离、BBS_ENV 门禁、后台/身份加固、图片 no-store、专项测试与运维文档 | 完成（本地，未推）。总 715；security 50；生产控制台配置待人工确认 |
+| B4.1 | 生产安全审计：密钥隔离、BBS_ENV 门禁、后台/身份加固、图片 no-store、专项测试与运维文档 | 完成（已推 afe5712）。总 715；security 50 |
+| B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
+| B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 本地完成，未推。总 718；write 135；生产 0008 待补 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
@@ -413,7 +425,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 ## 已知代价 / 没定的事
 
 - `fusion-pixel-12px-mono-zh_hans.woff2` 是 **689 KB**（实测文件大小）。VT323 和 JetBrains Mono 都没有中文字形，中文只能靠它；子集化（按常用字裁）值得做，但会牺牲生僻字，先按原样上线。
-- 先审后放的直接后果是「你没看到 = 论坛是空的」。现在只对「无图、无链接、零命中的纯文本/颜文字回复」自动放行；主题帖与图片仍全审。这个规则不依赖身份，代价是词典抓不到的干净垃圾回复会直接上线；靠举报、作者删帖和管理员删除兜底。`settings` 表里还没有自动过审开关——要按昵称/作者信任再开，得先另做身份。
+- 自动放行的直接后果是「词典抓不到的干净垃圾」会直接上线。现在无图、无链接、零命中的主题与回复都自动发布；图片、链接、命中词仍全审。这个规则不依赖身份；靠举报、作者删帖和管理员删除兜底。`settings` 表里还没有自动过审开关——要按昵称/作者信任再开，得先另做身份。
 - 图片：驳回/删除后的 R2 对象不立即删，会占存储；需要时再加一个按 `attachments` 对账的 GC 脚本。WebP/GIF 的 EXIF/文本块先原样；每帖 1 张、没有缩略图/尺寸/多图。公开图已 `no-store`，删除后下一次请求即 404；浏览器内存里已下载的副本无法远程收回。
 - 2 MB 图在 Free 档 10 ms CPU 里的余量未在生产 workerd 实测；本机只测了 `strip*` 0.9–1.8 ms，multipart 解析没有单独计。上线后若 1101/超时，先降单图上限或上 Paid。
 - 发帖工具栏是页面唯一的自有 JS；读帖仍无 JS。它依赖 `setRangeText`，老浏览器可能不支持；没有做降级插入（不点按钮也能手写 Markdown）。

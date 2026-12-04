@@ -56,7 +56,7 @@ for (const ip of probeIps) probeHashes.push(q(await ipHashOf(ip)));
 function d1(sql) {
   let out;
   try {
-    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs-local', '--local', '--command', sql, '--json'], {
+    out = execFileSync(process.execPath, [WRANGLER, 'd1', 'execute', 'bbs', '--local', '--command', sql, '--json'], {
       encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     });
   } catch (err) {

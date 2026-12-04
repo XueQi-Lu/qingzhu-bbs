@@ -1,6 +1,6 @@
 // M-B1 只读论坛的路线断言。跑法：
 //   npm run dev                                   # 起本地 Pages（先确认 8787 只有一个监听）
-//   npx wrangler d1 execute bbs-local --local --file=./scripts/fixtures-readonly.sql
+//   npx wrangler d1 execute bbs --local --file=./scripts/fixtures-readonly.sql
 //   node scripts/check-readonly.mjs
 // 断言依赖 fixtures-readonly.sql 里的标题和楼号，换数据要同步改这里。
 const BASE = process.env.BBS_BASE ?? 'http://127.0.0.1:8787';
