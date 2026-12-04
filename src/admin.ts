@@ -447,7 +447,6 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
 
   const body = `<h1>待审队列</h1>
 ${adminNav('queue')}
-<p class="actbar"><a class="btn" href="/admin/write">写文章</a></p>
 ${done}
 <div class="admin-grid">
   <div class="admin-col">

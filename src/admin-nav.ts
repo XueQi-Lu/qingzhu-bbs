@@ -18,5 +18,5 @@ export function adminNav(active: AdminNavKey): string {
   const links = (Object.keys(ITEMS) as AdminNavKey[])
     .map((key) => `<a href="${HREF[key]}"${key === active ? ' class="on"' : ''}>${ITEMS[key]}</a>`)
     .join('');
-  return `<nav class="adminnav" aria-label="管理导航">${links}<a href="/admin#identity">身份模式</a></nav>`;
+  return `<nav class="adminnav" aria-label="管理导航">${links}</nav>`;
 }
