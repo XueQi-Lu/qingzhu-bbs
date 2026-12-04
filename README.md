@@ -172,6 +172,16 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.11 01 只铺内容区，顶底纯黑，页脚贴底（2026-12-04，本地）
+
+- **去掉的是顶栏斜纹**：删掉 `.top::before` 的 `repeating-linear-gradient`，logo 背后不再有斜杠。
+- **01 回内容区**：恢复 `binaryChars(40000)` 的 `page-binary`，但作为 fixed 底层；`.top`、`.site-notice`、`.foot` 用纯黑背景 + `z-index: 2` 盖住，只有 `main`（`z-index: 1`）透出 01。顶栏、公告条、底栏都是纯黑。
+- **页脚贴底**：`body` 改成 `min-height: 100vh` 的纵向 flex，`main { flex: 1 }`，空板块页的页脚也落在视口底部。
+- **保留 B4.10**：跑马灯仍移除；全站公告仍是论坛状态公告，不复述须知。
+- **回归**：`check:local` 102 / 0、`check:security` 57 / 0；`tsc` 干净；总数沿用 766。
+- **截图**：[首页（01 只在内容区）](docs/assets/m-b4-11-home-866.png)、[页脚贴底](docs/assets/m-b4-11-footer-866.png)。
+- **待推**：B4.10/B4.11 都在本地，生产仍是 B4.9。
+
 ## B4.10 去流动条与图案，改全站公告（2026-12-04，本地）
 
 - **视觉**：删掉跑马灯和 `page-binary` 01 层；body / 顶栏 / 底栏统一纯黑，不再有图案或渐隐底纹。B4.7 的连续 0/1 侧栏底纹一并移除（`src/binary.ts` 删除）。
@@ -466,7 +476,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.7 | 底纹改回 personal-site 的连续哈希 0/1 流 | 完成（e07816b 已上线）。本地验证 98/57 |
 | B4.8 | 静态 CSS 加版本号，避免新 HTML 配旧缓存 | 完成（B4.9 一起推）。local 99；总 763 |
 | B4.9 | 32×32「竹」favicon（SVG+PNG）与图标版本号 | 完成（已推 72b7cc3）。local 102；总 766 |
-| B4.10 | 去跑马灯/01 图案、纯黑顶底、全站公告改为论坛状态 | 本地完成，未推。local 102；总 766 |
+| B4.10 | 去跑马灯/01 图案、纯黑顶底、全站公告改为论坛状态 | 完成（B4.11 一起推）。local 102；总 766 |
+| B4.11 | 去 top 斜纹，01 只铺 main，页脚 flex 贴底 | 本地完成，未推。local 102；总 766 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

@@ -1,3 +1,5 @@
+import { binaryChars } from './binary';
+
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -23,7 +25,8 @@ export function esc(value: unknown): string {
 }
 
 /** 改样式时同步 bump；线上静态资源可能被 CDN 缓存，URL 换版本才会立即取新。 */
-const ASSET_VERSION = '20261204-b4.10';
+const PAGE_BINARY = binaryChars(40000);
+const ASSET_VERSION = '20261204-b4.11';
 
 export interface PageInput {
   title: string;
@@ -53,6 +56,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <link rel="icon" href="/favicon.png?v=${ASSET_VERSION}" sizes="32x32" type="image/png">
 </head>
 <body>
+${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">${PAGE_BINARY}</div>`}
 <header class="top">
   <div class="shell top-inner">
     <a class="brand" href="/"><span class="glyph">小竹峰</span><b>BBS</b></a>

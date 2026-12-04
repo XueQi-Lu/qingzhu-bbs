@@ -47,6 +47,9 @@ html {
 }
 
 body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   background-color: var(--void);
   color: var(--paper);
@@ -74,6 +77,8 @@ body {
   max-width: 60rem;
   padding: 0 1.25rem;
 }
+
+main { flex: 1; position: relative; z-index: 1; }
 
 .top {
   border-bottom: 1px solid var(--line);
@@ -166,6 +171,8 @@ code {
 }
 
 .foot {
+  position: relative;
+  z-index: 2;
   background: var(--void);
   border-top: 1px solid var(--line);
   color: var(--dim);
@@ -808,18 +815,11 @@ mark {
 
 .top {
   position: relative;
+  z-index: 2;
   overflow: hidden;
   border-bottom: 2px solid var(--paper);
   padding: 0.8rem 0;
   background: var(--void);
-}
-
-.top::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.045) 0 1px, transparent 1px 9px);
-  pointer-events: none;
 }
 
 .top-inner {
@@ -1236,6 +1236,8 @@ mark {
 
 /* B4.6：全站公告 / 页脚链接 */
 .site-notice {
+  position: relative;
+  z-index: 2;
   border-bottom: 1px solid var(--line);
   background: var(--void);
   color: var(--dim);
@@ -1310,3 +1312,17 @@ mark {
   .reply-item.depth-3 { margin-left: calc(var(--depth) * 0.7rem); padding-left: 0.55rem; }
 }
 
+/* B4.11：01 只铺内容区；顶栏/底栏用纯黑背景盖住 */
+.page-binary {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.045);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+  white-space: pre-wrap;
+  user-select: none;
+  pointer-events: none;
+}
