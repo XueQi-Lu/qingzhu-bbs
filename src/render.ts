@@ -27,7 +27,7 @@ export function esc(value: unknown): string {
 
 /** 改样式时同步 bump；线上静态资源可能被 CDN 缓存，URL 换版本才会立即取新。 */
 const PAGE_BINARY = binaryChars(40000);
-export const ASSET_VERSION = '20261205-b5.14';
+export const ASSET_VERSION = '20261205-b5.15';
 
 export interface PageInput {
   title: string;

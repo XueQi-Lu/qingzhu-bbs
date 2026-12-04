@@ -215,7 +215,7 @@ let visitorPost = 0;
   const quote = await post('/owner/submit', { intent: 'reply', post: String(ownerPost), parent: String(replyId), body: T.ownerQuote }, ownerCookie, BASE, ipOf(90));
   check('站长引用回复 303', quote.status === 303, String(quote.status));
   const page = await get(`/post/${ownerPost}`);
-  check('帖子页显示站长徽标', page.body.includes('[站长]') && page.body.includes('role-owner'));
+  check('帖子页显示站长徽标', page.body.includes('role-owner">站长') && page.body.includes('role-owner'));
   check('回复与引用都带站长徽标', (page.body.match(/role-owner/g) ?? []).length >= 4, String((page.body.match(/role-owner/g) ?? []).length));
   check('引用块保留父楼作者', page.body.includes('reply-quote') && page.body.includes('Lu Xueqi'));
 }

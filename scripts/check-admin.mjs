@@ -302,10 +302,10 @@ console.log('\n站长发文');
   check('发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
   const pub = await get(`/post/${row.id}`);
   check('文章公开可见', pub.status === 200 && pub.body.includes(title) && pub.body.includes('Lu Xueqi'), String(pub.status));
-  check('文章公开页有站长徽标', pub.body.includes('role-owner') && pub.body.includes('[站长]'), '');
+  check('文章公开页有站长徽标', pub.body.includes('role-owner') && pub.body.includes('role-owner">站长'), '');
   const board = await get('/b/log?sort=new');
   check('文章带置顶徽标在板块列表', board.body.includes(title) && board.body.includes('▲'), '');
-  check('板块列表带站长徽标', board.body.includes('role-owner') && board.body.includes('[站长]'), '');
+  check('板块列表带站长徽标', board.body.includes('role-owner') && board.body.includes('role-owner">站长'), '');
   const home = await get('/');
   check('首页最新动态带站长徽标', home.body.includes(title) && home.body.includes('role-owner'), '');
   if (row.id) {

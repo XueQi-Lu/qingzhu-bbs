@@ -373,7 +373,7 @@ function identityHtml(session: AdminSession): string {
 <h2>公开身份</h2>
 <p><b>${on ? '站长模式' : '匿名模式'}</b></p>
 <p class="dim small">${on
-    ? `公开页会以 ${esc(ADMIN_ACTOR_NAME)} [站长] 署名，直接发布；后台权限不变。`
+    ? `公开页会以 ${esc(ADMIN_ACTOR_NAME)} 站长身份署名，直接发布；后台权限不变。`
     : '公开页仍按普通匿名访客显示；后台权限不受影响。'}</p>
 <form method="post" action="/admin/identity" class="actbar">
 <input type="hidden" name="on" value="${on ? 0 : 1}">

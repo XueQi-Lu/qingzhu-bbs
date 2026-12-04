@@ -196,7 +196,7 @@ console.log('\n全量查询、分页与筛选');
   check('第二页 14 条', (p2.body.match(/class="content-row"/g) ?? []).length === 14, String((p2.body.match(/class="content-row"/g) ?? []).length));
   check('第二页不是第一页的重复', p1.body !== p2.body);
   const owner = await get('/admin/content' + back + '&role=owner', admin);
-  check('站长身份筛选 3 条（2 帖 + 1 回复）', owner.body.includes('已发布 3 条') && owner.body.includes('[站长]'), (owner.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+  check('站长身份筛选 3 条（2 帖 + 1 回复）', owner.body.includes('已发布 3 条') && owner.body.includes('role-owner">站长'), (owner.body.match(/已发布 \d+ 条/) ?? [''])[0]);
   const tea = await get('/admin/content' + back + '&board=tea', admin);
   check('板块筛选 tea 23 条（含 8500 的 5 条回复）', tea.body.includes('已发布 23 条'), (tea.body.match(/已发布 \d+ 条/) ?? [''])[0]);
   const replies = await get('/admin/content' + back + '&kind=reply', admin);
