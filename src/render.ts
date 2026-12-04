@@ -1,5 +1,3 @@
-import { binaryChars } from './binary';
-
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -24,9 +22,8 @@ export function esc(value: unknown): string {
   return stripC0(String(value ?? '')).replace(/[&<>"']/g, (ch) => ESCAPES[ch] ?? ch);
 }
 
-const PAGE_BINARY = binaryChars(40000);
 /** 改样式时同步 bump；线上静态资源可能被 CDN 缓存，URL 换版本才会立即取新。 */
-const ASSET_VERSION = '20261204-b4.9';
+const ASSET_VERSION = '20261204-b4.10';
 
 export interface PageInput {
   title: string;
@@ -56,15 +53,13 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <link rel="icon" href="/favicon.png?v=${ASSET_VERSION}" sizes="32x32" type="image/png">
 </head>
 <body>
-${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">${PAGE_BINARY}</div>`}
 <header class="top">
   <div class="shell top-inner">
     <a class="brand" href="/"><span class="glyph">小竹峰</span><b>BBS</b></a>
     <nav class="nav"><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
   </div>
 </header>
-${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span></div></div>
-<div class="site-notice" role="note"><div class="shell"><span class="site-notice-label">全站公告</span><span>发言前请读 <a href="?notice=1">入站须知</a>；图片/链接/命中词先审；禁广告、人身攻击与侵权。</span></div></div>`}
+${path.startsWith('/admin') ? '' : `<div class="site-notice" role="note"><div class="shell"><span class="site-notice-label">全站公告</span><span>论坛已上线；静竹轩、武艺、心法、望月台开放发帖，藏经阁为只读精选。转帖请注明出处，标题写清楚。</span></div></div>`}
 <main class="shell">
 ${body}
 </main>

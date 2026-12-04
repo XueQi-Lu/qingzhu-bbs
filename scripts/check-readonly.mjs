@@ -30,8 +30,8 @@ async function get(path, method = 'GET') {
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('不代表站长立场') && r.body.includes('核实后会删除'));
-  check('全站公告在', r.body.includes('全站公告') && r.body.includes('入站须知'));
-  check('主页有跑马灯', r.body.includes('class="ticker"'));
+  check('全站公告在', r.body.includes('全站公告') && r.body.includes('藏经阁') && r.body.includes('转帖'));
+  check('主页没有流动条', !r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
   check('静态 CSS 带版本号', r.body.includes('/assets/bbs.css?v='));
   check('页面声明 favicon', r.body.includes('rel="icon"') && r.body.includes('/favicon.svg'));

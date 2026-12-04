@@ -166,6 +166,7 @@ code {
 }
 
 .foot {
+  background: var(--void);
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 0.78rem;
@@ -888,35 +889,6 @@ mark {
   color: var(--void);
 }
 
-.ticker {
-  overflow: hidden;
-  border-bottom: 1px solid var(--line);
-  background: var(--ash);
-}
-
-.ticker-track {
-  display: flex;
-  width: max-content;
-  animation: marquee 38s linear infinite;
-}
-
-.ticker-track span {
-  padding: 0.3rem 0;
-  font-size: 0.64rem;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-  white-space: nowrap;
-}
-
-.ticker-track span::after {
-  content: ' / ';
-  color: var(--faint);
-}
-
-@keyframes marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
 
 .tag {
   display: inline-flex;
@@ -1095,10 +1067,6 @@ mark {
 .md a { text-underline-offset: 0.18em; }
 .post-img { border-width: 2px; }
 
-@media (prefers-reduced-motion: reduce) {
-  .ticker-track { animation: none; }
-}
-
 @media (max-width: 40rem) {  .row { grid-template-columns: 1.8rem minmax(0, 1fr) auto; }
   .row-idx { font-size: 0.95rem; }
   .window-body { padding: 0.8rem; }
@@ -1269,7 +1237,7 @@ mark {
 /* B4.6：全站公告 / 页脚链接 */
 .site-notice {
   border-bottom: 1px solid var(--line);
-  background: var(--ash);
+  background: var(--void);
   color: var(--dim);
   font-size: 0.76rem;
 }
@@ -1342,22 +1310,3 @@ mark {
   .reply-item.depth-3 { margin-left: calc(var(--depth) * 0.7rem); padding-left: 0.55rem; }
 }
 
-/* B4.7：与 personal-site 同源的连续 0/1 底纹 */
-.page-binary {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  color: rgb(255 255 255 / 0.045);
-  font-size: 11px;
-  line-height: 1.45;
-  word-break: break-all;
-  white-space: pre-wrap;
-  user-select: none;
-  pointer-events: none;
-}
-.top,
-.ticker,
-.site-notice,
-main,
-.foot { position: relative; z-index: 1; }
