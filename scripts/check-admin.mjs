@@ -485,22 +485,32 @@ let logged = '';
 }
 
 // ---------------------------------------------------------------- 公告 / 置顶 / 精华
-console.log('\n分区公告与置顶/精华');
+console.log('\n公告与置顶/精华');
 {
   const teaNotice = d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice;
-  const n1 = await post('/admin', { op: 'notice', board: 'tea', notice: '验收公告 <script>alert(1)</script>' }, { cookie: admin, ip: ipOf(12), origin: BASE });
-  check('公告保存 → 303 done=notice', n1.status === 303 && n1.done === 'notice', `${n1.status} ${n1.loc}`);
+  const siteBefore = d1(`SELECT value FROM settings WHERE key = 'site_notice'`)[0]?.value;
+  const noticePage = await get('/admin/notice', admin, ipOf(12));
+  check('公告导航页 200 且有全站/分区表单', noticePage.status === 200 && noticePage.body.includes('全站公告') && noticePage.body.includes('name="op" value="site"') && noticePage.body.includes('name="op" value="board"'), String(noticePage.status));
+  const n1 = await post('/admin/notice', { op: 'board', board: 'tea', notice: '验收公告 <script>alert(1)</script>' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('分区公告保存 → 303 done=board', n1.status === 303 && n1.done === 'board', `${n1.status} ${n1.loc}`);
   check('公告落库（存原文）', d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice === '验收公告 <script>alert(1)</script>');
   const publicTea = await get('/b/tea');
   check('公告在前台显示且转义', publicTea.body.includes('验收公告') && publicTea.body.includes('&lt;script&gt;alert(1)') && !publicTea.body.includes('<script>alert(1)'));
-  const adminView = await get('/admin', admin, ipOf(12));
-  check('公告在审核台 textarea 里也转义', adminView.body.includes('&lt;script&gt;alert(1)') && !adminView.body.includes('<script>alert(1)'));
-  const n2 = await post('/admin', { op: 'notice', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(12), origin: BASE });
-  check('公告可恢复原值', n2.done === 'notice' && d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice === teaNotice);
-  const badNotice = await post('/admin', { op: 'notice', board: '../etc', notice: 'x' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  const adminView = await get('/admin/notice', admin, ipOf(12));
+  check('公告在公告页 textarea 里也转义', adminView.body.includes('&lt;script&gt;alert(1)') && !adminView.body.includes('<script>alert(1)'));
+  const n2 = await post('/admin/notice', { op: 'board', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('分区公告可恢复原值', n2.done === 'board' && d1(`SELECT notice FROM boards WHERE id = 'tea'`)[0].notice === teaNotice);
+  const badNotice = await post('/admin/notice', { op: 'board', board: '../etc', notice: 'x' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('公告板 id 不合法 → e=bad', badNotice.e === 'bad', badNotice.loc);
 
-  const same = await post('/admin', { op: 'notice', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(999), origin: 'https://evil.example' });
+  const site1 = await post('/admin/notice', { op: 'site', notice: '验收全站公告 <script>alert(1)</script>' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('全站公告保存 → 303 done=site', site1.status === 303 && site1.done === 'site', `${site1.status} ${site1.loc}`);
+  const publicHome = await get('/');
+  check('全站公告出现在公开页并转义', publicHome.body.includes('验收全站公告') && publicHome.body.includes('&lt;script&gt;alert(1)') && !publicHome.body.includes('<script>alert(1)'));
+  if (siteBefore === undefined) d1(`DELETE FROM settings WHERE key = 'site_notice'`);
+  else d1(`INSERT INTO settings (key, value) VALUES ('site_notice', ${q(siteBefore)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+
+  const same = await post('/admin/notice', { op: 'board', board: 'tea', notice: teaNotice }, { cookie: admin, ip: ipOf(999), origin: 'https://evil.example' });
   check('跨源公告 403', same.status === 403, String(same.status));
 
   const pin = await post('/admin', { op: 'post_flag', id: String(FLOOR), flag: 'pinned:1' }, { cookie: admin, ip: ipOf(12), origin: BASE });
@@ -637,7 +647,7 @@ console.log('\n队列收敛与退出');
   const core = ['approve', 'reject', 'delete'];
   check('内容动作日志只记真实变更（5 条）', log.filter((r) => core.includes(r.action)).length === 5, String(log.filter((r) => core.includes(r.action)).length));
   const extras = ['notice', 'pin', 'unpin', 'feature', 'unfeature'];
-  check('公告/置顶/精华动作也记了（6 条）', log.filter((r) => extras.includes(r.action)).length === 6, String(log.filter((r) => extras.includes(r.action)).length));
+  check('公告/置顶/精华动作也记了（7 条）', log.filter((r) => extras.includes(r.action)).length === 7, String(log.filter((r) => extras.includes(r.action)).length));
   const cleanFront = await get(`/post/${cleanId}`);
   check('没放行的干净帖前台仍看不到', cleanFront.status === 404, String(cleanFront.status));
 }

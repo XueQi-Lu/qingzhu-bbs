@@ -296,7 +296,7 @@ console.log('\n审计 actor_name 与管理日志');
   check('登录审计带 actor_name', loginLog.actor_name === 'Lu Xueqi', String(loginLog.actor_name));
   const ok3 = await login(ipOf(93));
   const adminPage = await get('/admin', ok3.admin);
-  check('管理导航含内容/发帖/日志', adminPage.body.includes('href="/admin/content"') && adminPage.body.includes('href="/admin/write"') && adminPage.body.includes('href="/admin/log"'), '');
+  check('管理导航含内容/公告/发帖/日志', adminPage.body.includes('href="/admin/content"') && adminPage.body.includes('href="/admin/notice"') && adminPage.body.includes('href="/admin/write"') && adminPage.body.includes('href="/admin/log"'), '');
   check('导航不再重复身份模式/写文章入口', !adminPage.body.includes('/admin#identity') && (adminPage.body.match(/href="\/admin\/write"/g) ?? []).length === 1, '');
   const logPage = await get('/admin/log', ok3.admin);
   check('管理日志页 200', logPage.status === 200, String(logPage.status));

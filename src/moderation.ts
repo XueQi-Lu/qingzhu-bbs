@@ -200,6 +200,21 @@ export async function setBoardNotice(
   return (res?.meta.changes ?? 0) > 0;
 }
 
+export async function setSiteNotice(
+  db: D1Database,
+  notice: string,
+  nowIso: string,
+  ipH: string | null,
+  actorName = '',
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare("INSERT INTO settings (key, value) VALUES ('site_notice', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(notice),
+    logStmt(db, 'notice', 'site', 0, 'site', nowIso, ipH, actorName),
+  ]);
+}
+
 export interface OpenReport {
   id: number;
   target_type: 'post' | 'reply';
