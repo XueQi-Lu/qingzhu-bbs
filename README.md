@@ -173,7 +173,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ## B4.4 界面：全页 01 底纹 + 入站须知弹层（2026-12-04，本地）
 
 - **底纹铺满**：去掉只在 hero 里、且向下渐隐的二进制层，改成 body 的 180×160 `01` SVG 平铺背景；全站所有页面共用，不再由首页单独渲染大段二进制文本。
-- **入站须知**：未同意时，`functions/_middleware.ts` 给公开 HTML 注入一个弹层；内容包含匿名别名、审核口径、60 秒/每时每日限流、图片 2 MB 与元数据清理、责任与举报、作者删除。零自有 JS，同意是一个 `/notice/accept` 链接，写 30 天 `bbs_notice` cookie 后 303 回原页；`?notice=1` 可从页脚重新打开，`next` 拒绝 `//` 与反斜杠外跳。`/admin` 不注入。
+- **入站须知**：未同意时，`functions/_middleware.ts` 给公开 HTML 注入一个弹层；只留三条短规则（匿名别名与作者删除、禁止内容与先审、频率与免责），图片大小/元数据等细节留在表单提示。零自有 JS，同意是一个 `/notice/accept` 链接，写 30 天 `bbs_notice` cookie 后 303 回原页；`?notice=1` 可从页脚重新打开，`next` 拒绝 `//` 与反斜杠外跳。`/admin` 不注入。
 - **文案收敛**：hero 副标题缩成「黑白终端 · 匿名 · 不存原始 IP」，跑马灯只留题记，页脚只留信用 + 「使用须知」+ 一行免责；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009_short_board_notices.sql` 缩成各区信息，不再重复政策。
 - **回归**：`check:local` 97 / 0、`check:security` **57 / 0**（新增弹层/确认 cookie/外跳拦截 7 条）、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:media` 76 / 0；`tsc` 干净；`check:lexicon` 61 未重跑。合计 **725**。
 - **截图**：[入站须知](docs/assets/m-b4-4-notice-866.png)、[同意后首页](docs/assets/m-b4-4-home-866.png)（866×900，干净 fixture）。

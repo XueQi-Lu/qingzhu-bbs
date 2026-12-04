@@ -19,14 +19,11 @@ export function noticeGateHtml(next: string): string {
   <section class="notice-card">
     <div class="notice-bar" id="notice-title">入站须知</div>
     <div class="notice-body">
-      <p>这是个人运营的全匿名黑白终端论坛。继续前请确认下面几条。</p>
+      <p>这是个人运营的全匿名终端论坛。继续前请确认：</p>
       <ul>
-        <li><b>没有账号和昵称</b>。系统按浏览器 cookie 分配武侠别名；换浏览器就是另一个人。</li>
-        <li><b>审核</b>：图片、链接、命中词先审；无图、无链接、零命中的干净主题与纯文本回复自动发布。</li>
-        <li><b>节奏</b>：同一来源两次写入至少间隔 60 秒，并有每小时/每日上限；触发后请等一会儿。</li>
-        <li><b>图片</b>：JPEG/PNG/WebP/GIF，单张 ≤ 2 MB；JPEG/PNG 的 EXIF/GPS 会在服务端剥掉。</li>
-        <li><b>责任</b>：不存原始 IP；内容由访客匿名发布，不代表站长；违规请用帖内「举报」，核实后删除。</li>
-        <li><b>删除</b>：作者可用同一浏览器收回自己的帖子；审核台只对站长开放。</li>
+        <li>没有账号和昵称，系统分配武侠别名；作者可用同一浏览器收回自己的帖子。</li>
+        <li>禁止违法、色情、广告、人身攻击和侵权内容；图片、链接、命中词先审，违规核实后删除。</li>
+        <li>发帖有频率限制；内容由访客发布，不代表站长；不存原始 IP。</li>
       </ul>
       <p class="dim small">同意后 30 天内不再提示；页脚的「使用须知」可以重新打开。</p>
       <div class="notice-actions">
