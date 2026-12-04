@@ -212,17 +212,16 @@ R2 图片备份：
 - [ ] 已做一次 D1 导出备份，并验证备份可读。
 - [ ] 建议：在 `/admin*` 前加 Cloudflare Access 或 WAF 速率限制，作为口令之外的第二道门。
 
-## 12. 数据库迁移管理（待落地）
+## 12. 数据库迁移管理
 
-现状（2026-12-04）：生产 D1 `bbs` 已建在 APAC，已通过账本应用 `0001–0008`（8 条记录）；`0003–0006` 的 `ALTER` 已执行，不能重跑。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产。`0009_short_board_notices.sql`、`0010_thread_features.sql` 已在本地链中，生产库尚未应用（部署 B4.4/B4.5 时按账本补上）。
+现状（2026-12-04 只读核对）：生产 D1 `bbs` 在 APAC，账本 `d1_migrations` **10 条**（`0001–0010` 全部应用）。`0003–0006` 的 `ALTER` 已执行，不能重跑；`0009_short_board_notices.sql`、`0010_thread_features.sql` 已应用，`posts.views`/`posts.edited_at`、`replies.edited_at`/`replies.parent_reply_id` 已核对存在。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产；其产物已移到 `migrations-local/`，不能再放回 `migrations/`，否则 `wrangler d1 migrations list bbs --remote` 会把它列为待应用迁移。当前该命令输出 `No migrations to apply!`。
 
-`db:migrate:remote` 已改为直接失败的保护命令；生产迁移只走账本流程，不要手工重放 SQL。
+Wrangler 自带 `d1_migrations` 账本，生产迁移状态以它为准；本仓库不另建 `schema_migrations`，也不要新增 `0008_migrations_ledger.sql`——`0008` 已被 `0008_auto_topic_notice.sql` 占用，该草案作废。下一个可用编号是 `0011`。`db:migrate:remote` 已改为直接失败的保护命令；生产只走现有账本流程，不要手工重放 SQL。
 
-本阶段不修改生产库结构，也不执行远端迁移。建议的最小方案（下一阶段实施）：
+新增迁移的流程：
 
-1. 新增 `migrations/0008_migrations_ledger.sql`：`schema_migrations(name TEXT PRIMARY KEY, checksum TEXT, applied_at TEXT)`。
-2. 新增 `scripts/migrate.mjs`：按文件名排序，跳过已记录项；执行前比对 checksum；只允许事务内单文件执行。
-3. 首个记录写入前，先在生产库只读核对当前已存在的表/列，把 0001–0007 标记为已应用（不重放 SQL）。
-4. 任何新迁移先在本地 `db:reset:local` + 全部受影响套件通过，再走人工审批。
+1. 新文件按 `0011_*.sql` 递增命名，只追加，不改已应用的 `0001–0010`。
+2. 先在本地 `db:reset:local`，跑通受影响套件；应用前运行 `wrangler d1 migrations list bbs --remote`，确认没有 `0004_import_logs.sql` 之类的待应用项。
+3. 再按账本流程应用到远端；应用后只读核对 `d1_migrations` 末尾记录与关键表/列，不要在控制台盲跑 SQL。
 
-生产迁移状态以 D1 的 `d1_migrations` 为准；当前 8 条已应用，`0009`/`0010` 待部署时补。新增迁移只追加文件，先在本地重置库跑通，再按账本流程应用到远端。
+本阶段不修改生产库结构，也不执行远端迁移。
