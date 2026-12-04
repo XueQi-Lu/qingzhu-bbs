@@ -1357,3 +1357,16 @@ mark {
 .confirm-body > :first-child { margin-top: 0; }
 .confirm-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.1rem; }
 .confirm [data-turnstile] { margin: 0.9rem 0; }
+
+/* B4.13：板块线框小图标 */
+.board-ico {
+  display: inline-flex;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.45em;
+  color: var(--dim);
+  vertical-align: -0.14em;
+}
+.board-ico svg { display: block; width: 100%; height: 100%; }
+.row:hover .board-ico { color: var(--paper); }
+.page-head .board-ico { width: 0.9em; height: 0.9em; margin-right: 0.35em; vertical-align: -0.06em; }

@@ -43,6 +43,18 @@ function flagsHtml(pinned: boolean, featured: boolean): string {
   );
 }
 
+const BOARD_ICONS: Record<string, string> = {
+  tea: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18M12 2v20M16 4v17"/><path d="M8 8l4 1M8 14l4 1M12 6l4 1M12 12l4 1M16 10l4 1M16 16l4 1"/></svg>',
+  tech: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M15 5h4v4"/><path d="M7 17l2-5 5-2 2 2-2 5-5 2-2-2Z"/></svg>',
+  xinfa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16 4 4 0 0 1 0-8 4 4 0 0 0 0-8Z"/><circle cx="12" cy="8" r=".8" fill="currentColor" stroke="none"/><circle cx="12" cy="16" r=".8" fill="currentColor" stroke="none"/></svg>',
+  log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11Z"/></svg>',
+  case: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/></svg>',
+};
+
+function boardIcon(id: string): string {
+  return `<span class="board-ico" aria-hidden="true">${BOARD_ICONS[id] ?? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v16M4 12h16"/></svg>'}</span>`;
+}
+
 function threadRow(t: Thread, index: number): string {
   const href = esc(threadUrl(t));
   return `<li class="row${t.pinned ? ' pin' : ''}">
@@ -59,7 +71,7 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
         .map(
           (bd, i) => `<li class="row board">
   <span class="row-idx">${String(i + 1).padStart(2, '0')}</span>
-  <a class="t" href="/b/${esc(bd.id)}">${esc(bd.name)}</a>
+  <a class="t" href="/b/${esc(bd.id)}">${boardIcon(bd.id)}${esc(bd.name)}</a>
   <span class="row-tags"><span class="tag">${bd.threads} 帖</span>${bd.locked ? '<span class="tag">只读</span>' : ''}</span>
   <span class="meta">${esc(bd.tagline)}</span>
 </li>`,
@@ -268,7 +280,7 @@ export function boardHtml(board: Board, data: ThreadPage, write: WriteCtx, sort:
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / ${esc(board.name)}</p>
 <p class="hero-tags">${board.locked ? '<span class="tag">只读</span>' : ''}<span class="tag">${data.total} 帖</span></p>
-<h1>${esc(board.name)}</h1>
+<h1>${boardIcon(board.id)}${esc(board.name)}</h1>
 <p class="dim">${esc(board.tagline)}</p>
 </header>
 ${notice}

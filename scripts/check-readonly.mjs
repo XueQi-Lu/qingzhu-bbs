@@ -31,6 +31,7 @@ async function get(path, method = 'GET') {
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('不代表站长立场') && r.body.includes('核实后会删除'));
   check('全站公告在', r.body.includes('全站公告') && r.body.includes('藏经阁') && r.body.includes('转帖'));
+  check('五个板块都有小图标', (r.body.match(/class="board-ico"/g) ?? []).length === 5, String((r.body.match(/class="board-ico"/g) ?? []).length));
   check('主页没有流动条', !r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
   check('静态 CSS 带版本号', r.body.includes('/assets/bbs.css?v='));
@@ -64,6 +65,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   const tea = await get('/b/tea');
   console.log('\nGET /b/tea 公告 / 排序 / 图标');
   check('公告栏在（只留本区信息）', tea.body.includes('本区公告') && tea.body.includes('杂谈闲聊') && tea.body.includes('图片单张'));
+  check('板块页标题带图标', tea.body.includes('<h1><span class="board-ico"'));
   check('有最热/最新切换', tea.body.includes('?sort=hot') && tea.body.includes('>最新</a>'));
   const hot = await get('/b/tea?sort=hot');
   const at = (needle) => hot.body.indexOf(needle);
