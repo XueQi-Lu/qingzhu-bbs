@@ -176,7 +176,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **媒体**：公开图从 `max-age=300` 改为 `no-store`，删帖/驳回后不再有 HTTP 缓存副本；审核图仍 `no-store`。
 - **文档**：新增 [docs/PRODUCTION-SECURITY.md](docs/PRODUCTION-SECURITY.md)（本地/生产配置、Turnstile、D1/R2、关闭与恢复、密钥轮换、备份恢复、缓存、状态码、上线清单、迁移账本方案）和 [B4.1 审计报告](docs/reports/B4.1-security-audit.md)。
 - **断言**：新增 `check:security` **50 / 0**；`check:local` 97、`check:injection` 43（新增折叠注入 2 条）、`check:write` 132、`check:admin` 131、`check:reports` 125、`check:media` 76，合计 **715 条**（含未重跑的 `check:lexicon` 61 / 0）；`tsc` 干净。
-- **生产门禁实测（本地 dev 注入变量，不是 Cloudflare 线上）**：`production` + 本地/测试密钥 → 读 200、无表单、`/submit` 503、`/admin` 503、审核图 503；换成合成合法配置 → 表单出现、`/submit` 走到 Turnstile 判负、`/admin` 401、登录 Cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`。
+- **生产门禁实测（本地 dev 注入变量，不是 Cloudflare 线上）**：`production` + 本地/测试密钥 → 读 200、无表单、`/submit` 503、`/admin` 503、审核图 503；换成合成合法配置 → 表单出现、`/submit` 走到 Turnstile 判负、`/admin` 401、登录 Cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`；轮换伪造 XFF 错口令 6 次仍是第 6 次 429（没有新桶）。
 - **未完成/需人工确认**：Cloudflare 控制台的 Pages 项目、域名、D1/R2 绑定、Secrets、正式 Turnstile 与生产迁移状态无法从仓库证明；迁移账本只给方案，未改生产库、未执行远端迁移。
 
 ## M-B3.12 改名：小竹峰 BBS、静竹轩/望月台/藏经阁、页脚免责（2026-12-04，本地）
