@@ -34,11 +34,11 @@ async function get(path, method = 'GET') {
   check('五个板块都有小图标', (r.body.match(/class="board-ico"/g) ?? []).length === 5, String((r.body.match(/class="board-ico"/g) ?? []).length));
   check('主页没有流动条', !r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
-  check('静态 CSS 带版本号', r.body.includes('/assets/bbs.css?v='));
-  check('页面声明 favicon', r.body.includes('rel="icon"') && r.body.includes('/favicon.svg'));
-  const svgIcon = await get('/favicon.svg');
+  check('静态 CSS 带版本文件名', /\/assets\/bbs\.[^"]+\.css/.test(r.body));
+  check('页面声明 favicon', r.body.includes('rel="icon"') && /\/favicon\.[^"]+\.svg/.test(r.body));
+  const svgIcon = await get('/favicon.20261204-b4.14.svg');
   check('favicon.svg 200 且是 SVG', svgIcon.status === 200 && (svgIcon.headers.get('content-type') ?? '').includes('image/svg+xml'), `${svgIcon.status} ${svgIcon.headers.get('content-type')}`);
-  const pngIcon = await get('/favicon.png');
+  const pngIcon = await get('/favicon.20261204-b4.14.png');
   check('favicon.png 200 且是 PNG', pngIcon.status === 200 && (pngIcon.headers.get('content-type') ?? '').includes('image/png'), `${pngIcon.status} ${pngIcon.headers.get('content-type')}`);
 }
 
@@ -218,7 +218,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   console.log('\n无自有 JS 可读性');
   const srcs = [...r.body.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
   check('页面没有内联 script', !/<script(?![^>]*\bsrc=)/i.test(r.body));
-  check('外部 script 只来自 Turnstile 与本站工具栏', srcs.length > 0 && srcs.every((s) => s.startsWith('https://challenges.cloudflare.com/') || /^\/assets\/compose\.js(\?|$)/.test(s)), srcs.join(' '));
+  check('外部 script 只来自 Turnstile 与本站工具栏', srcs.length > 0 && srcs.every((s) => s.startsWith('https://challenges.cloudflare.com/') || /^\/assets\/compose[.\-]/.test(s)), srcs.join(' '));
   check('正文在 HTML 里而不是运行时注入', r.body.includes('随便说两句'));
   check('回帖表单在页面里', r.body.includes('<textarea name="body"'));
   const idx = await get('/');

@@ -172,6 +172,13 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.14 静态资源改成带版本的文件名（2026-12-04，本地）
+
+- **根因**：除了 canonical 被回滚到 B4.9（已提升回 B4.13），线上 CSS/JS 的缓存规则按**路径**命中、忽略 query——`bbs.css?v=b4.13` 仍拿到旧 B4.9 内容，于是新 HTML 配旧 CSS/JS，出现巨大图标、01 覆盖顶底、确认脚本不生效。
+- **修正**：CSS/JS/favicon 改成带版本的文件名（`bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、`favicon.20261204-b4.14.*`），HTML 直接换路径，不再依赖 query 绕过；旧文件保留给旧页面。以后改 CSS/JS 要同步复制并 bump 文件名。
+- **回归**：`check:local` **104 / 0**、`check:security` 57 / 0、`check:injection` 43 / 0、`check:media` 79 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:thread` 36 / 0；`check:lexicon` 61 未重跑。合计 **771**；`tsc` 干净。
+- **待推**：B4.14 在本地；生产 canonical 已是 B4.13，但资源路径仍是旧的，推上去后强制刷新一次。
+
 ## B4.13 板块小图标（2026-12-04，本地）
 
 - 五个板块各一个同风格线框 SVG：静竹轩（竹）、武艺（剑）、心法（阴阳）、望月台（月）、藏经阁（书）；首页板块列表和板块页标题都用同一套，图标随行 hover 变白。
@@ -496,7 +503,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.10 | 去跑马灯/01 图案、纯黑顶底、全站公告改为论坛状态 | 完成（B4.11 一起推）。local 102；总 766 |
 | B4.11 | 去 top 斜纹，01 只铺 main，页脚 flex 贴底 | 完成（B4.12 一起推）。local 102；总 766 |
 | B4.12 | 发帖/回复确认弹层，Turnstile 移入并懒渲染 | 完成（B4.13 一起推）。media 79；总 769 |
-| B4.13 | 五个板块线框小图标（列表 + 板块页） | 本地完成，未推。local 104；总 771 |
+| B4.13 | 五个板块线框小图标（列表 + 板块页） | 完成（165685c，canonical 已提升）。local 104；总 771 |
+| B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 本地完成，未推。local 104；总 771 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

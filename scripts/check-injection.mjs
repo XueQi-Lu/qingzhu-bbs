@@ -30,7 +30,7 @@ function foreignScripts(body) {
   const inline = [...body.matchAll(/<script(?![^>]*\bsrc=)/gi)].map(() => '[inline]');
   const external = [...body.matchAll(/<script[^>]*\bsrc="([^"]+)"/gi)]
     .map((m) => m[1])
-    .filter((s) => !/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/.test(s ?? '') && !/^\/assets\/compose\.js(\?|$)/.test(s ?? ''));
+    .filter((s) => !/^https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/.test(s ?? '') && !/^\/assets\/compose[.\-]/.test(s ?? ''));
   return [...inline, ...external];
 }
 

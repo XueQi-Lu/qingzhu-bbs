@@ -244,7 +244,7 @@ ${imageField}
 <button type="button" data-confirm-open>${esc(form.submit)}</button>
 <p class="dim small">全匿名：系统按浏览器 cookie 分配一个武侠风别名，同一浏览器稳定；没有昵称输入。${esc(policy)} 不会公开 IP 与设备信息。</p>
 </form>
-<script src="/assets/compose.js?v=${ASSET_VERSION}" defer></script>
+<script src="/assets/compose.${ASSET_VERSION}.js" defer></script>
 </details>`;
 }
 
