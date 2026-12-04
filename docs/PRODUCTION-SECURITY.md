@@ -30,7 +30,7 @@
 
 4. 本地审核台：`http://127.0.0.1:8787/admin`，口令取 `.dev.vars` 的 `ADMIN_KEY`。
 
-`wrangler.json` 只保留本地 D1/R2 绑定，不再保存任何密钥。生产变量和 Secrets 全部在 Cloudflare Pages 项目里配置。
+`wrangler.json` 保存 Pages 生产绑定（D1 `bbs`、R2 `bbs-media`）和一个生产 D1 UUID；UUID 是资源标识，不是密钥。本地 `wrangler pages dev` / `d1 execute --local` 使用同一份配置在 `.wrangler/state` 里模拟，不会访问远端库。密钥只放 `.dev.vars`（本地）和 Cloudflare Secrets（生产）。
 
 ## 2. 生产变量与 Secrets 清单
 
@@ -79,12 +79,14 @@ Turnstile 的 siteverify 网络失败会按“未通过”处理，发帖关闭�
 
 ## 4. D1 与 R2 绑定
 
-Pages 项目 → Settings → Functions → Bindings：
+Pages 的 Git 构建读取仓库根目录的 `wrangler.json`，生产绑定写在那里：
 
 | 绑定 | 类型 | 目标 |
 | --- | --- | --- |
-| `BBS_DB` | D1 database | 正式库（不要选 `bbs-local`） |
-| `BBS_MEDIA` | R2 bucket | `bbs-media`（正式桶） |
+| `BBS_DB` | D1 database | `bbs`（生产库，ID 在 `wrangler.json`） |
+| `BBS_MEDIA` | R2 bucket | `bbs-media` |
+
+不要在 Pages 控制台再建一个同名 D1/R2 绑定去覆盖它；只在这里维护一份。密钥仍在 Pages 的 Environment variables / Secrets 里配置，不在 `wrangler.json`。
 
 检查：
 
@@ -98,7 +100,7 @@ npx wrangler r2 bucket list
 - 缺 `BBS_DB`：页面会报错，不能上线。
 - 缺 `BBS_MEDIA`：文字帖可用，图片上传入口关闭；`/img` 一律 404。
 
-`wrangler.json` 里的 D1 `database_id` 是全零占位，只服务本地；生产以控制台绑定为准。
+`wrangler.json` 里的 D1 `database_id` 是生产库 ID；本地命令一律带 `--local`，所以同一份配置不会读写远端。改库或换区域时，更新这个 ID 并重新部署。
 
 ## 5. 发帖入口的关闭与恢复
 
@@ -196,7 +198,7 @@ R2 图片备份：
 - [ ] `BBS_ENV=production`，拼写精确。
 - [ ] `AUTH_SALT`、`ADMIN_KEY` 为强随机、互相独立、长度达标。
 - [ ] Turnstile 使用正式 `0x` 密钥；测试密钥没有上线。
-- [ ] Pages 项目绑定正式 D1 `BBS_DB` 与 R2 `BBS_MEDIA`。
+- [ ] `wrangler.json` 的 `BBS_DB` 指向生产 D1（非全零 UUID），`BBS_MEDIA` 指向 `bbs-media`；控制台没有重复绑定。
 - [ ] 自定义域 `bbs.luxueqi.cc.cd` 已生效，HTTPS 正常。
 - [ ] 生产库迁移状态已核对；没有重复执行非幂等迁移。
 - [ ] 前台读帖、板块、帖子、RSS、sitemap 正常。
@@ -211,7 +213,9 @@ R2 图片备份：
 
 ## 12. 数据库迁移管理（待落地）
 
-现状：迁移按 `0001…0007` 顺序执行，没有 `schema_migrations` 记录表；`0003/0004/0005/0006` 含 `ALTER TABLE ADD COLUMN`，重复执行会报 `duplicate column name`。因此 **不要重跑 `db:migrate:remote`**。
+现状（2026-12-04）：生产 D1 `bbs` 已建在 APAC，用 `wrangler d1 migrations apply` 一次应用了 `0001–0007`，`d1_migrations` 有 7 条记录；`0003–0006` 的 `ALTER` 已执行，不能重跑。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产。
+
+`db:migrate:remote` 已改为直接失败的保护命令；生产迁移只走账本流程，不要手工重放 SQL。
 
 本阶段不修改生产库结构，也不执行远端迁移。建议的最小方案（下一阶段实施）：
 
@@ -220,4 +224,4 @@ R2 图片备份：
 3. 首个记录写入前，先在生产库只读核对当前已存在的表/列，把 0001–0007 标记为已应用（不重放 SQL）。
 4. 任何新迁移先在本地 `db:reset:local` + 全部受影响套件通过，再走人工审批。
 
-生产迁移状态**无法从仓库推断**。部署人需在控制台/D1 查询确认；在确认前把 `db:migrate:remote` 视为不可用命令。
+生产迁移状态以 D1 的 `d1_migrations` 为准；当前 7 条已应用。新增迁移只追加文件，先在本地重置库跑通，再按账本流程应用到远端。

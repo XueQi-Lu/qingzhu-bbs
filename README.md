@@ -126,7 +126,7 @@ lexicon/          审核词库（M-B3 用），由 import-lexicon.mjs 生成
   priority.txt    2517 条：政治 / 反动 / 民生 / 贪腐 / 疫情 / 广告 / 其他——只排序，不判负
   allow.txt       我们自己的减除表 3 条（手写，生成时不覆盖）
   LICENSE.upstream.txt  上游 MIT 原文，随产物一起留着
-wrangler.json     本地 dev 的 D1 + R2 绑定；线上 D1/R2 绑定在 Cloudflare 后台配（R2 桶 bbs-media）
+wrangler.json     Pages 生产绑定：D1 正式库 bbs、R2 bbs-media；本地 dev 用 --local 在同一份配置下模拟，不碰远端
 ```
 
 ## 本地跑起来
@@ -134,7 +134,7 @@ wrangler.json     本地 dev 的 D1 + R2 绑定；线上 D1/R2 绑定在 Cloudfl
 ```bash
 npm install
 cp .dev.vars.example .dev.vars       # 本地密钥只在 .dev.vars；它已被 Git 忽略
-npm run db:reset:local               # 清 .wrangler/state、建 0001–0007 表、灌初始板块
+npm run db:reset:local               # 清 .wrangler/state、对本地 bbs 模拟库建 0001–0007 表
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -166,7 +166,16 @@ const b=new URLSearchParams({intent:'post',board:'tea',title:'地基探针 中�
 fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'203.0.113.9'},body:b.toString(),redirect:'manual'}).then(async r=>console.log(r.status,r.headers.get('location')))"
 ```
 
-`wrangler.json` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+`.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
+
+## B4.2 部署：Pages 构建绑定与生产资源（2026-12-04，进行中）
+
+- **Pages 构建读 `wrangler.json`**：首次 Git 构建报 `D1 binding 'BBS_DB' references database '0000…'`，因为仓库里只有本地占位 UUID。已把 `wrangler.json` 改成生产绑定（D1 `bbs`、R2 `bbs-media`），本地命令一律带 `--local`，不碰远端。
+- **D1 / R2 已建**：D1 `bbs` 在 APAC（原 WNAM 空库已删），`bbs-media` R2 桶已建；只用 7 份已跟踪迁移建库，`d1_migrations` 7 条，`posts/replies=0`。本地 `0004_import_logs.sql` 未上生产，望月台暂空。
+- **本地配置不另开文件**：`wrangler pages dev` 不支持 `--config` 自定义路径，因此本地与生产共用一份 `wrangler.json`，靠 `--local` 隔离；本地库名改为 `bbs`，测试库已重置。
+- **迁移脚本**：`db:migrate:remote` 改为直接失败的保护命令，生产只走 `d1_migrations` 账本。
+- **回归**：`tsc` 干净；`check:security` 50 / 0；`check:local` 97 / 0。
+- **待完成**：Pages 项目从 GitHub 构建、Production Secrets（`BBS_ENV/AUTH_SALT/ADMIN_KEY/Turnstile`）、自定义域 `bbs.luxueqi.cc.cd`。绑定修复需要推到 `main` 触发 Pages 重建；在 Secrets 配好前，站点是只读状态。
 
 ## B4.1 生产安全审计与部署基线（2026-12-04，本地）
 

@@ -5,8 +5,8 @@
   "d1_databases": [
     {
       "binding": "BBS_DB",
-      "database_name": "bbs-local",
-      "database_id": "00000000-0000-4000-8000-000000000000"
+      "database_name": "bbs",
+      "database_id": "a3413132-bc0d-4df3-ba59-fddb24c49edd"
     }
   ],
   "r2_buckets": [
