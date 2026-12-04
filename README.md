@@ -172,6 +172,15 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.15 站长发文与发布即置顶（2026-12-04，本地）
+
+- **不引入访客账号**：站长继续用 `/admin` 的 `ADMIN_KEY` 会话；后台新增「写文章（望月台）」入口 `/admin/write`。
+- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。
+- **直接发布**：文章 `status='approved'`，不走先审；表单里的「置顶 / 精华」勾选直接写 `posts.pinned/featured`，编辑后台不用再补点。
+- **审计**：写 `mod_log(action='owner_publish', actor='admin')`；文章落在望月台（无 slug，地址是 `/post/<id>`）。
+- **回归**：`check:admin` **139 / 0**（新增站长发文 8 条：未登录 401、固定署名、直接 approved、置顶/精华、公开可见、板块置顶徽标等）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **779**；`tsc` 干净。
+- **待推**：B4.15 在本地；生产仍是 B4.14。
+
 ## B4.14 静态资源改成带版本的文件名（2026-12-04，本地）
 
 - **根因**：除了 canonical 被回滚到 B4.9（已提升回 B4.13），线上 CSS/JS 的缓存规则按**路径**命中、忽略 query——`bbs.css?v=b4.13` 仍拿到旧 B4.9 内容，于是新 HTML 配旧 CSS/JS，出现巨大图标、01 覆盖顶底、确认脚本不生效。
@@ -504,7 +513,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.11 | 去 top 斜纹，01 只铺 main，页脚 flex 贴底 | 完成（B4.12 一起推）。local 102；总 766 |
 | B4.12 | 发帖/回复确认弹层，Turnstile 移入并懒渲染 | 完成（B4.13 一起推）。media 79；总 769 |
 | B4.13 | 五个板块线框小图标（列表 + 板块页） | 完成（165685c，canonical 已提升）。local 104；总 771 |
-| B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 本地完成，未推。local 104；总 771 |
+| B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 完成（4c9d12d 已上线）。local 104；总 771 |
+| B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 本地完成，未推。admin 139；总 779 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

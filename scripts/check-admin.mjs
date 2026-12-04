@@ -265,6 +265,31 @@ let admin = '';
   check('形状不对的 cookie 401', junk.status === 401, String(junk.status));
 }
 
+// ---------------------------------------------------------------- 站长发文
+console.log('\n站长发文');
+{
+  const title = 'admin验收站长文章';
+  d1(`DELETE FROM posts WHERE title = ${q(title)}`);
+  const form = await get('/admin/write', admin, ipOf(14));
+  check('站长发文页 200', form.status === 200 && form.body.includes('name="pinned"') && form.body.includes('Lu Xueqi'), String(form.status));
+  const anon = await get('/admin/write');
+  check('未登录不能发文', anon.status === 401, String(anon.status));
+  const res = await post('/admin/write', { board: 'log', title, body: '站长文章正文。', pinned: '1', featured: '1' }, { cookie: admin, ip: ipOf(14), origin: BASE });
+  check('站长发文 303', res.status === 303, `${res.status} ${res.loc}`);
+  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  check('直接 approved，不走待审', row.status === 'approved', String(row.status));
+  check('固定署名 Lu Xueqi', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
+  const pub = await get(`/post/${row.id}`);
+  check('文章公开可见', pub.status === 200 && pub.body.includes(title) && pub.body.includes('Lu Xueqi'), String(pub.status));
+  const board = await get('/b/log?sort=new');
+  check('文章带置顶徽标在板块列表', board.body.includes(title) && board.body.includes('▲'), '');
+  if (row.id) {
+    d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
+    d1(`DELETE FROM posts WHERE id = ${row.id}`);
+  }
+}
+
 // ---------------------------------------------------------------- 登录限流
 console.log('\n登录失败按来源限流');
 {
