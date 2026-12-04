@@ -31,7 +31,6 @@ function heroHtml(): string {
   <div class="hero-inner">
     <h1 class="hero-title"><span>小竹峰</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
-    <p class="hero-sub">黑白终端 · 匿名 · 不存原始 IP</p>
     <p class="hero-actions"><a class="cta solid" href="/b/tea">进入静竹轩</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>
 </section>`;

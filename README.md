@@ -84,7 +84,7 @@ migrations/       D1 的 SQL，按序号应用
   0006_board_notice_flags.sql  boards.notice / posts.featured + 热榜/最新索引
   0007_boards_rebrand.sql  显示名改静竹轩/武艺/望月台、新增心法与藏经阁、日志 ord 顺延
   0008_auto_topic_notice.sql  干净主题自动放行后的板块公告文案
-  0009_short_board_notices.sql  公告收缩，政策移入入站须知
+  0009_short_board_notices.sql  板块定位与公告重写，政策移入入站须知
   0010_thread_features.sql  浏览量 / 编辑标记 / 回复层级
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
@@ -172,6 +172,16 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.6 全站公告 / 板块定位 / 页脚（2026-12-04，本地）
+
+- **首页**：删掉 hero 下的「黑白终端 · 匿名 · 不存原始 IP」小字；保留标题、题记与两个入口。
+- **全站公告条**：在跑马灯下加一条 `全站公告`：发言前读入站须知、图片/链接/命中词先审、禁广告/人身攻击/侵权；`/admin` 不显示。
+- **板块定位**：`0009` 同时更新 tagline 与公告——静竹轩「杂谈闲聊」、武艺「开发技术分享」、心法「个人心得与困惑交流」、望月台「站主个人文章区」、藏经阁「收藏精选：只读归档」。政策不再重复写在板块公告里。
+- **页脚**：改成论坛常见结构——`使用须知 · RSS · 回草阁` 链接行、`© 2026 小竹峰 BBS · 个人站点` 与免责声明、`不存原始 IP · 无广告 · 匿名发言 · Powered by Cloudflare Pages`；仍然居中。审核台显示「审核台 · 仅站长使用」。
+- **回归**：`check:local` **98 / 0**（新增全站公告 1 条）、`check:security` 57、`check:injection` 43、`check:write` 135、`check:admin` 131、`check:reports` 125、`check:media` 76（单独跑；串跑时 Node 工具链退出）、`check:thread` 36；`check:lexicon` 61 未重跑。合计 **762**；`tsc` 干净。
+- **截图**：[首页（公告 + 板块定位）](docs/assets/m-b4-6-home-866.png)、[页脚](docs/assets/m-b4-6-footer-866.png)。
+- **待上线**：B4.4/B4.5/B4.6 都在本地；生产仍是 B4.3，0009/0010 未应用。
+
 ## B4.5 楼层、浏览量与编辑（2026-12-04，本地）
 
 - **楼主**：帖子头用「楼主」tag 标出；回复里与楼主 `author_hash` 相同的楼层也带白底反色「楼主」，回复项加白色上边框。
@@ -186,7 +196,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 - **底纹铺满**：去掉只在 hero 里、且向下渐隐的二进制层，改成 body 的 180×160 `01` SVG 平铺背景；全站所有页面共用，不再由首页单独渲染大段二进制文本。
 - **入站须知**：未同意时，`functions/_middleware.ts` 给公开 HTML 注入一个弹层；只留三条短规则（匿名别名与作者删除、禁止内容与先审、频率与免责），图片大小/元数据等细节留在表单提示。零自有 JS，同意是一个 `/notice/accept` 链接，写 30 天 `bbs_notice` cookie 后 303 回原页；`?notice=1` 可从页脚重新打开，`next` 拒绝 `//` 与反斜杠外跳。`/admin` 不注入。
-- **文案收敛**：hero 副标题缩成「黑白终端 · 匿名 · 不存原始 IP」，跑马灯只留题记，页脚只留信用 + 「使用须知」+ 一行免责；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009_short_board_notices.sql` 缩成各区信息，不再重复政策。
+- **文案收敛**：跑马灯只留题记；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009` 缩成各区定位（B4.6 又把 hero 小字删掉并重做页脚）。
 - **回归**：`check:local` 97 / 0、`check:security` **57 / 0**（新增弹层/确认 cookie/外跳拦截 7 条）、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:media` 76 / 0；`tsc` 干净；`check:lexicon` 61 未重跑。合计 **725**。
 - **截图**：[入站须知](docs/assets/m-b4-4-notice-866.png)、[同意后首页](docs/assets/m-b4-4-home-866.png)（866×900，干净 fixture）。
 - **待上线**：B4.3 已推 `3159c82` 并应用生产 0008；B4.4/B4.5 尚未推，生产还缺 `0009`、`0010`。
@@ -420,7 +430,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
 | B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 完成（已推 3159c82，生产 0008 已应用）。总 718；write 135 |
 | B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 本地完成，未推。总 725；security 57 |
-| B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 本地完成，未推。总 761；thread 36；生产 0009/0010 待补 |
+| B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 本地完成，未推。总 761；thread 36 |
+| B4.6 | 全站公告、板块定位/公告重写、去 hero 小字、论坛式页脚 | 本地完成，未推。总 762；local 98；生产 0009/0010 待补 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

@@ -54,13 +54,14 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
     <nav class="nav"><a href="https://www.luxueqi.cc.cd/">← 回草阁</a></nav>
   </div>
 </header>
-${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span></div></div>`}
+${path.startsWith('/admin') ? '' : `<div class="ticker" aria-hidden="true"><div class="ticker-track"><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span><span>九天玄刹 · 化为神雷 · 煌煌天威 · 以剑引之</span></div></div>
+<div class="site-notice" role="note"><div class="shell"><span class="site-notice-label">全站公告</span><span>发言前请读 <a href="?notice=1">入站须知</a>；图片/链接/命中词先审；禁广告、人身攻击与侵权。</span></div></div>`}
 <main class="shell">
 ${body}
 </main>
 <footer class="foot">
-  <p>Lu Xueqi · @ailciat · <a href="${path.startsWith('/admin') ? '/?notice=1' : '?notice=1'}">使用须知</a></p>
-  ${path.startsWith('/admin') ? '' : '<p class="dim small foot-note">本站为个人站点，内容由访客匿名发布，不代表站长立场；违规请举报，核实后会删除。</p>'}
+  <p class="foot-links"><a href="${path.startsWith('/admin') ? '/?notice=1' : '?notice=1'}">使用须知</a><span>·</span><a href="/rss.xml">RSS</a><span>·</span><a href="https://www.luxueqi.cc.cd/">回草阁</a></p>
+  ${path.startsWith('/admin') ? '<p class="dim small">审核台 · 仅站长使用</p>' : '<p class="dim small foot-note">© 2026 小竹峰 BBS · 个人站点 · 内容由访客匿名发布，不代表站长立场；违规内容核实后会删除。</p><p class="dim small">本站不存原始 IP · 无广告 · 匿名发言 · Powered by Cloudflare Pages</p>'}
 </footer>
 </body>
 </html>

@@ -1026,7 +1026,6 @@ mark {
 .hero-title { margin: 0 0 0.8rem; font-size: clamp(3rem, 9vw, 6rem); line-height: 0.9; }
 .hero-title span { color: var(--paper); }
 .hero-motto { margin: 0.15rem 0; font-size: 1rem; }
-.hero-sub { margin: 0.35rem 0 0; color: var(--dim); font-size: 0.78rem; letter-spacing: 0.06em; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 1.3rem; }
 
 .page-head { padding: 1.5rem 0 1rem; border-bottom: 1px solid var(--line); }
@@ -1269,6 +1268,38 @@ mark {
   .notice-gate { padding: 0.6rem; }
   .notice-card { max-height: calc(100vh - 1.2rem); }
 }
+
+/* B4.6：全站公告 / 页脚链接 */
+.site-notice {
+  border-bottom: 1px solid var(--line);
+  background: var(--ash);
+  color: var(--dim);
+  font-size: 0.76rem;
+}
+.site-notice .shell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+.site-notice-label {
+  border: 1px solid var(--paper);
+  color: var(--paper);
+  padding: 0 0.35rem;
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+.site-notice a { color: var(--paper); }
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.foot-links span { color: var(--faint); }
 
 /* B4.5：楼主 / 回复层级 / 引用 / 编辑入口 */
 .tag.op {
