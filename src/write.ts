@@ -2,7 +2,8 @@
  * M-B2 写入通道：发帖与回帖的唯一入口。
  *
  * 口径（都是本地实测过的行为，见 README 的 M-B2 记录）：
- *   1. 一律落 `pending`，前台只读 approved——先审后放没有例外。
+ *   1. 主题帖、带图/带链接/命中词的回复落 `pending`；只有无图、无链接、零命中的纯文本回复
+ *      才自动 `approved`。前台始终只读 approved。
  *   2. 校验全在服务端：Turnstile 由这里向 siteverify 验，不信浏览器任何一句话。
  *   3. 超限退回而不是静默截断——把作者写的话剪掉再存进库，等于替他说谎。
  *   4. 一次提交恰好两次 D1 查询：一条 SELECT 把板块状态和所有额度桶一起读完，再加一次 INSERT。
@@ -10,6 +11,7 @@
  *   5. 待审回复不动 posts.reply_count / last_reply_at，放行时才结算——否则没过审的内容会先把帖子顶到列表前面。
  */
 import type { Env } from './env';
+import { isProduction, runtimeMode, secureCookies, writesEnabled, type RuntimeMode } from './config';
 import type { WriteCtx } from './pages';
 import { noticeHtml } from './pages';
 import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
@@ -76,15 +78,6 @@ export function cleanBody(value: string): string {
 
 const len = (value: string): number => [...value].length;
 
-export function writesEnabled(env: Env): { open: boolean; reason: string } {
-  if (!env.AUTH_SALT) return { open: false, reason: '缺少 AUTH_SALT' };
-  const sitekey = env.TURNSTILE_SITEKEY ?? '';
-  const secret = env.TURNSTILE_SECRET ?? '';
-  if (!sitekey || !secret) return { open: false, reason: '缺少 Turnstile 配置' };
-  if (/PLACEHOLDER/i.test(sitekey) || /PLACEHOLDER/i.test(secret)) return { open: false, reason: 'Turnstile 仍是占位值' };
-  return { open: true, reason: '' };
-}
-
 /** 页面侧只需要知道「表单要不要渲染、用哪个站点密钥、这次是回到哪条提示、这条是不是你发的」。 */
 export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCtx> {
   const gate = writesEnabled(env);
@@ -104,7 +97,7 @@ export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCt
   };
 }
 
-async function verifyTurnstile(env: Env, token: string, ip: string): Promise<boolean> {
+async function verifyTurnstile(env: Env, token: string, ip: string, mode: RuntimeMode): Promise<boolean> {
   // 空 token 直接判负：测试密钥对任意非空 token 都返回 success（本地实测），
   // 少了这一句，本地永远测不出「没做人机验证」这条路。
   if (!token || token.length > TOKEN_MAX) return false;
@@ -120,7 +113,9 @@ async function verifyTurnstile(env: Env, token: string, ip: string): Promise<boo
     if (!res.ok) return false;
     const json = (await res.json()) as { success?: boolean; hostname?: string };
     if (json.success !== true) return false;
-    // 官方写明：测试密钥的成功响应固定 hostname=example.com，真密钥才需要比域名。
+    // 本地测试密钥的成功响应固定 hostname=example.com；生产必须是本站域名，
+    // 缺失或不符都按失败处理，别让一张别处签发的 token 混进来。
+    if (mode === 'production') return json.hostname === SITE_HOST;
     if (json.hostname && json.hostname !== 'example.com' && json.hostname !== SITE_HOST) return false;
     return true;
   } catch {
@@ -222,8 +217,9 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   if (!Number.isFinite(ts) || ts <= 0 || now - ts < LIMITS.minAgeSeconds) return redirect(`${back}?e=fast`);
   if (now - ts > LIMITS.maxAgeSeconds) return redirect(`${back}?e=stale`);
 
-  const ip = clientIp(request);
-  if (!(await verifyTurnstile(env, form.get('cf-turnstile-response') ?? '', ip))) {
+  const mode = runtimeMode(env);
+  const ip = clientIp(request, isProduction(env));
+  if (!(await verifyTurnstile(env, form.get('cf-turnstile-response') ?? '', ip, mode))) {
     return redirect(`${back}?e=turnstile`);
   }
 
@@ -378,7 +374,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
 
   const targetUrl = intent === 'post' ? `/b/${boardId}` : c.target_slug ? `/log/${c.target_slug}` : `/post/${targetId}`;
   const headers: Record<string, string> = {};
-  if (newVid) headers['Set-Cookie'] = visitorCookie(await signVisitor(salt, newVid), new URL(request.url).protocol === 'https:');
+  if (newVid) headers['Set-Cookie'] = visitorCookie(await signVisitor(salt, newVid), secureCookies(env, request));
   return redirect(`${targetUrl}?done=${auto ? 'live' : '1'}`, headers);
 }
 

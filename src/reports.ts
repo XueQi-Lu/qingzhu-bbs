@@ -10,6 +10,7 @@
  *   4. 一次提交两次 D1 查询：一条 SELECT 同时验目标、查重、查当日额度，再加一次 INSERT。
  */
 import type { Env } from './env';
+import { isProduction, reportsEnabled } from './config';
 import { readUrlEncoded } from './forms';
 import { fmt } from './pages';
 import { esc, html, notFound, page, redirect, tooLarge, unsupportedType, unavailable } from './render';
@@ -101,10 +102,6 @@ export async function loadReportTarget(db: Env['BBS_DB'], kind: 'post' | 'reply'
 export function targetHref(target: { kind: 'post' | 'reply'; id: number; post_id: number; slug: string }): string {
   if (target.slug) return `/log/${encodeURIComponent(target.slug)}`;
   return target.kind === 'post' ? `/post/${target.id}` : `/post/${target.post_id}`;
-}
-
-export function reportsEnabled(env: Env): { open: boolean; reason: string } {
-  return env.AUTH_SALT ? { open: true, reason: '' } : { open: false, reason: '缺少 AUTH_SALT' };
 }
 
 const NOTICES: Record<string, string> = {
@@ -210,7 +207,7 @@ export async function handleReport(env: Env, request: Request): Promise<Response
   const salt = requireSalt(env);
   const day = new Date().toISOString().slice(0, 10);
   const dayStart = `${day}T00:00:00.000Z`;
-  const ipH = await ipHash(salt, clientIp(request), day);
+  const ipH = await ipHash(salt, clientIp(request, isProduction(env)), day);
   const id = Number(rawId);
   const row = await env.BBS_DB.prepare(
     `SELECT

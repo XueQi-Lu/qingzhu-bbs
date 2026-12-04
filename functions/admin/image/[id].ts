@@ -1,5 +1,6 @@
 import type { Ctx } from '../../../src/env';
 import { adminSession } from '../../../src/admin';
+import { adminEnabled } from '../../../src/config';
 
 const ID = /^\d{1,9}$/;
 
@@ -11,6 +12,9 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const raw = params.id ?? '';
   if (request.method !== 'GET') {
     return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  if (!adminEnabled(env).open) {
+    return new Response('Service Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
   }
   if (!(await adminSession(env, request))) {
     return new Response('Unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } });

@@ -8,6 +8,8 @@ export interface Env {
   AUTH_SALT?: string;
   /** 审核台入口口令。 */
   ADMIN_KEY?: string;
+  /** local / production；缺失或未知时敏感入口一律关闭，读帖不受影响。 */
+  BBS_ENV?: string;
 }
 
 /** Pages Functions 的 context 形状，自己声明而不依赖全局 PagesFunction 类型（M-B0 实测 tsc 过得去）。 */

@@ -13,7 +13,11 @@ data 协议：[伪链接](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0
 
 带引号的 URL：[炸属性](https://example.com/"><script>alert(1)</script>)
 
-CDATA 结束符 ]]> 与 <?php phpinfo(); ?>',
+CDATA 结束符 ]]> 与 <?php phpinfo(); ?>
+
+:::fold 折叠里的探针
+[折](javascript:alert(9)) 与 <img src=x onerror=alert(9)>
+:::',
   '岛友' || char(1) || '甲', 'seed', 'approved', '2026-12-04T12:00:00.000Z', '2026-12-04T12:00:00.000Z', 1, '2026-12-04T12:30:00.000Z'),
  (6,'tea', '控制字符：' || char(1) || char(2) || char(8) || char(11) || char(14) || char(31) || '与制表' || char(9) || '与换行' || char(10), NULL,
   '正文里也来一发：' || char(27) || 'ESC 与 NUL' || char(0), '岛友乙', 'seed', 'approved', '2026-12-04T12:05:00.000Z', '2026-12-04T12:05:00.000Z', 0, '2026-12-04T12:05:00.000Z'),

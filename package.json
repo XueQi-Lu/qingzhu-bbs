@@ -19,6 +19,7 @@
     "check:admin": "node scripts/check-admin.mjs",
     "check:reports": "node scripts/check-reports.mjs",
     "check:media": "node scripts/check-media.mjs",
+    "check:security": "node scripts/check-security.mjs",
     "lexicon:import": "node scripts/import-lexicon.mjs",
     "check:lexicon": "node scripts/check-lexicon.mjs",
     "lexicon:check": "node scripts/import-lexicon.mjs --check"

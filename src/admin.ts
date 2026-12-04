@@ -12,11 +12,23 @@
  *   5. 零自有 JS：CSP 是 default-src 'none'，这里所有交互都是普通表单与链接。
  */
 import type { Env } from './env';
+import { adminEnabled, isProduction, secureCookies } from './config';
 import type { Flags } from './lexicon';
 import { locate, parseFlags } from './lexicon';
 import { adminHtml, esc, page, redirect, stripC0 } from './render';
 import { fmt } from './pages';
-import { constantTimeEqual, hmacHex, ipHash, readCookie, sha256Hex } from './security';
+import {
+  ADMIN_COOKIE,
+  adminCookie,
+  adminCookieClear,
+  clientIp,
+  constantTimeEqual,
+  hmacHex,
+  ipHash,
+  readCookie,
+  sameOrigin,
+  sha256Hex,
+} from './security';
 import {
   approvedRecent,
   loginFailures,
@@ -43,7 +55,6 @@ import {
 } from './moderation';
 import { reasonLabel, targetHref } from './reports';
 
-export const ADMIN_COOKIE = 'bbs_admin';
 const SESSION_TTL_SECONDS = 8 * 3600;
 /** 口令只有管理员知道，猜中的概率≈0，所以限流是为了挡住「脚本一直撞」而不是「撞对」。 */
 const LOGIN_WINDOW_MS = 15 * 60_000;
@@ -51,14 +62,6 @@ const LOGIN_MAX_FAILS = 5;
 const ID = /^\d{1,9}$/;
 const BOARD = /^[a-z0-9_-]{1,24}$/;
 const NOTICE_MAX = 1000;
-
-export function adminEnabled(env: Env): { open: boolean; reason: string } {
-  if (!env.ADMIN_KEY) return { open: false, reason: '缺少 ADMIN_KEY' };
-  if (/PLACEHOLDER/i.test(env.ADMIN_KEY)) return { open: false, reason: 'ADMIN_KEY 仍是占位值' };
-  // 登录失败按 ip_hash 计窗口，没有盐就只能拿到裸 IP 的无盐哈希——那不如不记。
-  if (!env.AUTH_SALT) return { open: false, reason: '缺少 AUTH_SALT' };
-  return { open: true, reason: '' };
-}
 
 function closed(reason: string): Response {
   console.warn(`admin closed: ${reason}`);
@@ -91,15 +94,6 @@ export async function adminSession(env: Env, request: Request): Promise<boolean>
   if (!/^\d{1,20}$/.test(exp) || !/^[0-9a-f]{64}$/.test(mac)) return false;
   if (Number(exp) * 1000 <= Date.now()) return false;
   return constantTimeEqual(mac, await hmacHex(secret, `admin|${exp}`));
-}
-
-/** Path=/admin：这个 cookie 对 /submit、/ 一律不发，前台路径拿不到审核凭据。 */
-function sessionCookie(signed: string, secure: boolean): string {
-  return `${ADMIN_COOKIE}=${encodeURIComponent(signed)}; Path=/admin; Max-Age=${SESSION_TTL_SECONDS}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
-}
-
-function clearCookie(secure: boolean): string {
-  return `${ADMIN_COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
 
 /** 表单值只回显到 URL 的固定片段里（我们自己的枚举），用户可控文本一律不进 HTML。 */
@@ -157,19 +151,6 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
   return new URLSearchParams(new TextDecoder('utf-8').decode(buf));
 }
 
-/**
- * 跨站表单提交：SameSite=Strict 已经让 cookie 不带过来，这里再挡一层「浏览器明确声明了别的源」。
- * 没有 Origin/Referer 的请求放行——同源老浏览器与命令行测试都不带，拒掉等于把正常操作也锁门外。
- */
-function sameOrigin(request: Request): boolean {
-  const host = new URL(request.url).host;
-  const origin = request.headers.get('Origin');
-  if (origin && new URL(origin).host !== host) return false;
-  const referer = request.headers.get('Referer');
-  if (referer && new URL(referer).host !== host) return false;
-  return true;
-}
-
 export async function handleLogin(env: Env, request: Request): Promise<Response> {
   if (request.method === 'GET') return loginPage(env, 200, '');
   if (request.method !== 'POST') {
@@ -184,7 +165,7 @@ export async function handleLogin(env: Env, request: Request): Promise<Response>
 
   const salt = env.AUTH_SALT as string;
   const day = new Date().toISOString().slice(0, 10);
-  const ipH = await ipHash(salt, request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown', day);
+  const ipH = await ipHash(salt, clientIp(request, isProduction(env)), day);
   const since = new Date(Date.now() - LOGIN_WINDOW_MS).toISOString();
   if ((await loginFailures(env.BBS_DB, ipH, since)) >= LOGIN_MAX_FAILS) {
     // 已在窗口内限住：不再写 login_fail，否则脚本能把这张表灌满。
@@ -199,10 +180,10 @@ export async function handleLogin(env: Env, request: Request): Promise<Response>
     return loginPage(env, 401, 'bad');
   }
 
-  const secure = new URL(request.url).protocol === 'https:';
+  const secure = secureCookies(env, request);
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
   await noteLoginSafe(env, 'login', ipH);
-  return redirect('/admin', { 'Set-Cookie': sessionCookie(await signSession(env.ADMIN_KEY as string, exp), secure) });
+  return redirect('/admin', { 'Set-Cookie': adminCookie(await signSession(env.ADMIN_KEY as string, exp), secure, SESSION_TTL_SECONDS) });
 }
 
 /** 记日志失败不该把登录流程整体打断（口令已经验过了），所以这里吞掉异常，只在服务端留话。 */
@@ -215,8 +196,7 @@ async function noteLoginSafe(env: Env, action: 'login' | 'login_fail', ipH: stri
 }
 
 export async function handleLogout(env: Env, request: Request): Promise<Response> {
-  const secure = new URL(request.url).protocol === 'https:';
-  return redirect('/', { 'Set-Cookie': clearCookie(secure) });
+  return redirect('/', { 'Set-Cookie': adminCookieClear(secureCookies(env, request)) });
 }
 
 const KINDS = ['all', 'post', 'reply'];
@@ -470,8 +450,7 @@ export async function handleAction(env: Env, request: Request): Promise<Response
   const kind = form?.get('kind') ?? '';
   const id = form?.get('id') ?? '';
 
-  const ip = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? 'unknown';
-  const ipH = await ipHash(env.AUTH_SALT as string, ip, new Date().toISOString().slice(0, 10));
+  const ipH = await ipHash(env.AUTH_SALT as string, clientIp(request, isProduction(env)), new Date().toISOString().slice(0, 10));
   const nowIso = new Date().toISOString();
   const op = form?.get('op') ?? '';
 

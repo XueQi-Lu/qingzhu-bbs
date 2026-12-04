@@ -41,6 +41,11 @@ check('状态 200', thread.status === 200, String(thread.status));
 check('除了 Turnstile 与本站工具栏没有 script', foreignScripts(thread.body).length === 0, preview(foreignScripts(thread.body).join(' ')));
 check('没有 onerror 落进标签属性', !/<[a-z]+[^>]*\sonerror=/i.test(thread.body), preview(thread.body.match(/<[^>]{0,80}onerror[^>]{0,40}>/i)?.[0] ?? ''));
 check('没有 javascript: href', !/href="javascript:/i.test(thread.body));
+check('折叠渲染成原生 details', thread.body.includes('class="md-fold"'));
+check(
+  '折叠里的原始 HTML 被转义、没变成元素',
+  thread.body.includes('&lt;img src=x onerror=alert(9)&gt;') && !thread.body.includes('<img src=x onerror=alert(9)>'),
+);
 check('没有 data: href', !/href="data:/i.test(thread.body));
 check('HTML 实体没绕过协议白名单', !/href="[^"]*avascript:/i.test(thread.body), preview(thread.body.match(/href="[^"]{0,60}/gi)?.find((h) => /ascript/i.test(h)) ?? ''));
 check('URL 里的引号没能顶出属性', !thread.body.includes('"><script>'));

@@ -13,6 +13,7 @@
  *   · CSRF 靠 cookie 的 SameSite=Lax：跨站 POST 带不上这枚 cookie，没 cookie 一律 403。
  */
 import type { Env } from './env';
+import { deletesEnabled, isProduction } from './config';
 import { readUrlEncoded } from './forms';
 import { badRequest, forbidden, redirect, tooLarge, unsupportedType, unavailable } from './render';
 import { authorHash, clientIp, ipHash, readCookie, requireSalt, verifyVisitor, VISITOR_COOKIE } from './security';
@@ -22,7 +23,8 @@ const FORM_MAX = 8 * 1024;
 const DENIED = '这条不是你发的，或者已经不能再删了。';
 
 export async function handleDelete(env: Env, request: Request): Promise<Response> {
-  if (!env.AUTH_SALT) return unavailable('/delete', '缺少 AUTH_SALT');
+  const gate = deletesEnabled(env);
+  if (!gate.open) return unavailable('/delete', gate.reason);
 
   const read = await readUrlEncoded(request, FORM_MAX);
   if ('error' in read) return read.error === 'type' ? unsupportedType('/delete') : tooLarge('/delete');
@@ -37,7 +39,7 @@ export async function handleDelete(env: Env, request: Request): Promise<Response
 
   const aHash = await authorHash(salt, vid);
   const nowIso = new Date().toISOString();
-  const ipH = await ipHash(salt, clientIp(request), nowIso.slice(0, 10));
+  const ipH = await ipHash(salt, clientIp(request, isProduction(env)), nowIso.slice(0, 10));
   const id = Number(rawId);
 
   if (kind === 'post') {

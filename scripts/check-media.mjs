@@ -250,7 +250,7 @@ console.log('\n图帖：待审 → 审核台可见 → 过审公开');
   check('批准图帖', approve.done === 'approve', approve.loc);
   const pub = await get(`/img/${att.id}`);
   check('过审后公开图 200', pub.status === 200 && (pub.headers.get('content-type') ?? '').includes('image/png'), String(pub.status));
-  check('公开图缓存 5 分钟', (pub.headers.get('cache-control') ?? '').includes('max-age=300'));
+  check('公开图不缓存，删帖后无 HTTP 缓存副本', (pub.headers.get('cache-control') ?? '').includes('no-store'));
   check('公开图 nosniff', pub.headers.get('x-content-type-options') === 'nosniff');
   const page = await get(`/post/${postId}`);
   check('帖子页带图', page.status === 200 && page.body.includes(`src="/img/${att.id}"`), String(page.status));

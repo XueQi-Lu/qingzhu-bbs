@@ -5,7 +5,7 @@ const ID = /^\d{1,9}$/;
 /**
  * 公开图片：只有目标已过审才吐字节。
  * 图片是 Functions 响应而不是静态资源——静态资源没法按 posts/replies 的状态做门禁。
- * 缓存 5 分钟：删帖后浏览器可能还留一会儿，但不会像静态资源那样 immutable 一年。
+ * 不缓存：删帖/驳回后不能留下 HTTP 缓存副本；代价是每次看图一次 R2 读取，小站可接受。
  */
 export const onRequest = async ({ env, params, request }: Ctx): Promise<Response> => {
   const raw = params.id ?? '';
@@ -39,7 +39,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       'Content-Type': String(row.mime),
       'Content-Length': String(obj.size),
       ETag: obj.httpEtag,
-      'Cache-Control': 'public, max-age=300',
+      'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'inline',
       'Cross-Origin-Resource-Policy': 'same-origin',
