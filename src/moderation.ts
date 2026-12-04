@@ -50,7 +50,8 @@ const QUEUE_BODY = `
          r.flag_level, r.flags, COALESCE(a.id, 0)
     FROM replies r JOIN posts p ON p.id = r.post_id
     LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
-   WHERE r.status = 'pending' AND (?1 = 'all' OR ?1 = 'reply')
+   WHERE r.status = 'pending' AND p.status = 'approved'
+     AND (?1 = 'all' OR ?1 = 'reply')
      AND (?2 = '' OR p.board_id = ?2) AND r.flag_level >= ?3`;
 
 export interface QueuePage {
@@ -171,6 +172,7 @@ export async function setPostFlag(
   value: boolean,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<boolean> {
   const column = flag === 'pinned' ? 'pinned' : 'featured';
   const action = flag === 'pinned' ? (value ? 'pin' : 'unpin') : value ? 'feature' : 'unfeature';
@@ -178,7 +180,7 @@ export async function setPostFlag(
     db
       .prepare(`UPDATE posts SET ${column} = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'approved'`)
       .bind(value ? 1 : 0, nowIso, id),
-    logStmt(db, action, 'post', id, '', nowIso, ipH),
+    logStmt(db, action, 'post', id, '', nowIso, ipH, actorName),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -189,10 +191,11 @@ export async function setBoardNotice(
   notice: string,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<boolean> {
   const [res] = await db.batch([
     db.prepare('UPDATE boards SET notice = ?1 WHERE id = ?2').bind(notice, board),
-    logStmt(db, 'notice', 'board', 0, board, nowIso, ipH),
+    logStmt(db, 'notice', 'board', 0, board, nowIso, ipH, actorName),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -267,13 +270,33 @@ function logStmt(
   reason: string,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6)`,
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6, ?7)`,
     )
-    .bind(action, targetType, targetId, reason, nowIso, ipH);
+    .bind(action, targetType, targetId, actorName, reason, nowIso, ipH);
+}
+
+/** 紧跟状态 UPDATE 的审计：只有该 UPDATE 真的改了行才落库。 */
+function changedLogStmt(
+  db: D1Database,
+  action: string,
+  targetType: string,
+  targetId: number,
+  nowIso: string,
+  ipH: string | null,
+  actorName = '',
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       SELECT ?1, ?2, ?3, 'admin', ?4, '', ?5, ?6
+        WHERE changes() > 0`,
+    )
+    .bind(action, targetType, targetId, actorName, nowIso, ipH);
 }
 
 /**
@@ -288,6 +311,7 @@ export async function resolveReport(
   action: ReportAction,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<{ targetType: 'post' | 'reply'; targetId: number } | null> {
   const row = await db
     .prepare(
@@ -315,7 +339,18 @@ export async function resolveReport(
       if (targetType === 'post') {
         stmts.push(
           db
-            .prepare(`UPDATE posts SET status = 'deleted', updated_at = ?1 WHERE id = ?2 AND status IN ('pending', 'approved')`)
+            .prepare(
+              `UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1
+                WHERE id = ?2 AND status IN ('pending', 'approved')`,
+            )
+            .bind(nowIso, targetId),
+        );
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE replies SET status = 'deleted', updated_at = ?1
+                WHERE post_id = ?2 AND status IN ('pending', 'approved')`,
+            )
             .bind(nowIso, targetId),
         );
       } else {
@@ -335,14 +370,14 @@ export async function resolveReport(
             .bind(targetId),
         );
       }
-      stmts.push(logStmt(db, 'delete', targetType, targetId, 'from_report', nowIso, ipH));
+      stmts.push(logStmt(db, 'delete', targetType, targetId, 'from_report', nowIso, ipH, actorName));
     }
     stmts.push(db.prepare(`UPDATE reports SET status = 'handled' WHERE id = ?1 AND status = 'open'`).bind(reportId));
-    stmts.push(logStmt(db, 'report_handle', 'report', reportId, reason, nowIso, ipH));
+    stmts.push(logStmt(db, 'report_handle', 'report', reportId, reason, nowIso, ipH, actorName));
   } else {
     const next = action === 'report_handle' ? 'handled' : 'dismissed';
     stmts.push(db.prepare(`UPDATE reports SET status = ?1 WHERE id = ?2 AND status = 'open'`).bind(next, reportId));
-    stmts.push(logStmt(db, action, 'report', reportId, reason, nowIso, ipH));
+    stmts.push(logStmt(db, action, 'report', reportId, reason, nowIso, ipH, actorName));
   }
 
   await db.batch(stmts);
@@ -366,18 +401,50 @@ export async function moderate(
   action: ModAction,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<void> {
   const table = kind === 'post' ? 'posts' : 'replies';
+  const current = kind === 'post'
+    ? await db.prepare('SELECT status FROM posts WHERE id = ?1').bind(id).first<Row>()
+    : await db
+        .prepare(`SELECT r.status, p.status AS post_status FROM replies r LEFT JOIN posts p ON p.id = r.post_id WHERE r.id = ?1`)
+        .bind(id)
+        .first<Row>();
+  if (!current || s(current, 'status') !== 'pending') return;
+  // 父帖已经删除/驳回时，旧回复不能被重新放行；放行 SQL 里也带同一条件，防竞态。
+  if (kind === 'reply' && action === 'approve' && s(current, 'post_status') !== 'approved') return;
+
   const status = NEXT_STATUS[action];
   const stamp = STAMP_COLUMN[action];
-  const stmts = [
-    db
-      .prepare(
-        `UPDATE ${table} SET status = ?2, ${stamp} = ?1, updated_at = ?1
-          WHERE id = ?3 AND status = 'pending'`,
-      )
-      .bind(nowIso, status, id),
-  ];
+  const deletingPost = kind === 'post' && action === 'delete';
+  const update = deletingPost
+    ? db
+        .prepare(
+          `UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1
+            WHERE id = ?2 AND status = 'pending'`,
+        )
+        .bind(nowIso, id)
+    : db
+        .prepare(
+          `UPDATE ${table} SET status = ?2, ${stamp} = ?1, updated_at = ?1
+            WHERE id = ?3 AND status = 'pending'${
+              kind === 'reply' && action === 'approve'
+                ? " AND EXISTS (SELECT 1 FROM posts p WHERE p.id = replies.post_id AND p.status = 'approved')"
+                : ''
+            }`,
+        )
+        .bind(nowIso, status, id);
+  const stmts = [update, changedLogStmt(db, action, kind, id, nowIso, ipH, actorName)];
+  if (deletingPost) {
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE replies SET status = 'deleted', updated_at = ?1
+            WHERE post_id = ?2 AND status IN ('pending', 'approved')`,
+        )
+        .bind(nowIso, id),
+    );
+  }
   if (kind === 'reply') {
     // 楼上的计数只算过审的回复，所以三种动作之后都重算一遍：驳回/删除一条排队的回复时它是 0 增量，
     // 但走同一条 SQL 比给每种动作配一份计数器代码更容易对上账。
@@ -390,12 +457,6 @@ export async function moderate(
       ).bind(id),
     );
   }
-  stmts.push(
-    db.prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, ?2, ?3, 'admin', '', ?4, ?5)`,
-    ).bind(action, kind, id, nowIso, ipH),
-  );
   await db.batch(stmts);
 }
 
@@ -408,13 +469,19 @@ export async function loginFailures(db: D1Database, ipH: string, sinceIso: strin
   return row ? n(row, 'n') : 0;
 }
 
-export async function noteLogin(db: D1Database, action: 'login' | 'login_fail', ipH: string, nowIso: string): Promise<void> {
+export async function noteLogin(
+  db: D1Database,
+  action: 'login' | 'logout' | 'login_fail',
+  ipH: string,
+  nowIso: string,
+  actorName = '',
+): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, 'session', 0, 'admin', '', ?2, ?3)`,
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       VALUES (?1, 'session', 0, 'admin', ?2, '', ?3, ?4)`,
     )
-    .bind(action, nowIso, ipH)
+    .bind(action, actorName, nowIso, ipH)
     .run();
 }
 
@@ -422,11 +489,14 @@ export async function noteLogin(db: D1Database, action: 'login' | 'login_fail', 
 export async function recentActions(
   db: D1Database,
   limit = 8,
-): Promise<{ action: string; target_type: string; target_id: number; created_at: string }[]> {
+): Promise<{ action: string; target_type: string; target_id: number; actor_name: string; created_at: string }[]> {
   const rows = await db
     .prepare(
-      `SELECT action, target_type, target_id, created_at FROM mod_log
-        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss') ORDER BY id DESC LIMIT ?1`,
+      `SELECT action, target_type, target_id, actor_name, created_at FROM mod_log
+        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss',
+                         'edit','owner_edit','owner_delete','owner_publish','owner_reply',
+                         'pin','unpin','feature','unfeature','identity_enable','identity_disable','login','logout')
+        ORDER BY id DESC LIMIT ?1`,
     )
     .bind(limit)
     .all<Row>();
@@ -434,6 +504,7 @@ export async function recentActions(
     action: s(r, 'action'),
     target_type: s(r, 'target_type'),
     target_id: n(r, 'target_id'),
+    actor_name: s(r, 'actor_name'),
     created_at: s(r, 'created_at'),
   }));
 }

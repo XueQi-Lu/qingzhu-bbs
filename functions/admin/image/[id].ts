@@ -1,5 +1,5 @@
 import type { Ctx } from '../../../src/env';
-import { adminSession } from '../../../src/admin';
+import { getAdminSession } from '../../../src/admin-session';
 import { adminEnabled } from '../../../src/config';
 
 const ID = /^\d{1,9}$/;
@@ -16,7 +16,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   if (!adminEnabled(env).open) {
     return new Response('Service Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
   }
-  if (!(await adminSession(env, request))) {
+  if (!(await getAdminSession(env, request))) {
     return new Response('Unauthorized', { status: 401, headers: { 'Cache-Control': 'no-store' } });
   }
   if (!ID.test(raw) || !env.BBS_MEDIA) {

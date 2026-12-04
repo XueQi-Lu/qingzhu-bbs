@@ -2,7 +2,7 @@ import type { Ctx } from '../../src/env';
 import { threadHtml } from '../../src/pages';
 import { bumpThreadViews, getBoard, threadById, threadUrl } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
-import { buildWriteCtx } from '../../src/write';
+import { buildWriteCtx, personalizationHeaders } from '../../src/write';
 
 const ID = /^\d{1,9}$/;
 
@@ -19,12 +19,15 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
 
   const board = await getBoard(env.BBS_DB, thread.board_id);
   const canonical = threadUrl(thread);
+  const write = await buildWriteCtx(env, request);
   return html(
     page({
       title: `${thread.title} · 小竹峰 BBS`,
       description: thread.title,
       path: canonical,
-      body: threadHtml({ thread, board: board ?? undefined, replyTo }, await buildWriteCtx(env, request)),
+      body: threadHtml({ thread, board: board ?? undefined, replyTo }, write),
     }),
+    200,
+    personalizationHeaders(write),
   );
 };

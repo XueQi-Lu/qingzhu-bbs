@@ -151,6 +151,9 @@ d1(`DELETE FROM posts WHERE status='pending'`);
 d1(`DELETE FROM replies WHERE status='pending'`);
 d1(`DELETE FROM reports`);
 d1(`DELETE FROM mod_log`);
+d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8930`);
+d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8930`);
+d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8930`);
 // 一条已过审的楼，专门用来挂回复（/submit 只接受往 approved 帖子回帖）。ip_hash 给的是占位桶，
 // 用 198.51.100.21——不在提交场景里，免得这条预置行混进某个来源的额度计数。
 d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, status, created_at, reply_count, ip_hash)
@@ -183,13 +186,14 @@ const sent = [
 
 console.log('\n提交通道把命中一起落了库');
 sent.forEach((r, i) => check(`第 ${i + 1} 条提交落库（303 done）`, r.status === 303 && r.done === '1', `${r.status} ${r.loc}`));
-const rows = d1(`SELECT id, kind, status, flag_level, flags, created_at FROM (
-                   SELECT id, 'post' AS kind, status, flag_level, flags, created_at, ip_hash FROM posts
-                   UNION ALL SELECT id, 'reply', status, flag_level, flags, created_at, ip_hash FROM replies)
+const rows = d1(`SELECT id, kind, status, flag_level, flags, created_at, author_role FROM (
+                   SELECT id, 'post' AS kind, status, flag_level, flags, created_at, ip_hash, author_role FROM posts
+                   UNION ALL SELECT id, 'reply', status, flag_level, flags, created_at, ip_hash, author_role FROM replies)
                  WHERE status = 'pending' AND ip_hash IN (${probeHashes.join(',')}) ORDER BY kind, id`);
 const levelOf = {};
 for (const r of rows) levelOf[`${r.kind}:${r.id}`] = r.flag_level;
 check('落了 4 帖 + 2 回复', rows.length === 6, String(rows.length));
+check('普通提交通道落 author_role=visitor', rows.every((r) => r.author_role === 'visitor'), JSON.stringify(rows.map((r) => r.author_role)));
 check('重词帖 flag_level=2', Object.entries(levelOf).filter(([k, v]) => k.startsWith('post:') && v === 2).length === 2, JSON.stringify(levelOf));
 check('优先帖 flag_level=1', Object.entries(levelOf).filter(([k, v]) => k.startsWith('post:') && v === 1).length === 1, JSON.stringify(levelOf));
 check('干净帖 flag_level=0 且 flags 为 NULL', rows.some((r) => r.kind === 'post' && r.flag_level === 0 && r.flags === null));
@@ -248,26 +252,36 @@ let ownerCookie = '';
   check('JSON 提交登录 415', json.status === 415, String(json.status));
   const ok = await post('/admin/login', { key: ADMIN_KEY }, { ip: ipOf(12) });
   admin = cookieValue(ok.cookies, 'bbs_admin');
-  ownerCookie = cookieValue(ok.cookies, 'bbs_owner');
   check('对口令 303 到 /admin', ok.status === 303 && ok.path === '/admin', `${ok.status} ${ok.loc}`);
-  check('同时发了站长公开身份 bbs_owner', /^bbs_owner=[0-9]+\.[0-9a-f]{64}$/.test(ownerCookie), ownerCookie.slice(0, 28));
-  const ownerAttrs = ok.cookies.find((c) => c.startsWith('bbs_owner=')) ?? '';
-  check('owner cookie Path=/ + HttpOnly + SameSite=Lax', /Path=\//i.test(ownerAttrs) && !/Path=\/admin/i.test(ownerAttrs) && /HttpOnly/i.test(ownerAttrs) && /SameSite=Lax/i.test(ownerAttrs), ownerAttrs);
-  check('发了 bbs_admin cookie', /^bbs_admin=[0-9]+\.[0-9a-f]{64}$/.test(admin), admin.slice(0, 24));
+  check('登录默认不发站长公开身份 bbs_owner', cookieValue(ok.cookies, 'bbs_owner') === 'bbs_owner=', cookieValue(ok.cookies, 'bbs_owner'));
+  const clearedOwner = ok.cookies.find((c) => c.startsWith('bbs_owner=')) ?? '';
+  check('登录顺手清掉旧站长 cookie', /bbs_owner=;/.test(clearedOwner) && /Max-Age=0/i.test(clearedOwner), clearedOwner);
+  check('发了 bbs_admin cookie（session_id.exp.mac）', /^bbs_admin=[0-9a-f]{32}\.[0-9]+\.[0-9a-f]{64}$/.test(admin), admin.slice(0, 40));
   const attrs = ok.cookies.find((c) => c.startsWith('bbs_admin=')) ?? '';
   check('cookie 限定 Path=/admin', /Path=\/admin/i.test(attrs), attrs);
   check('cookie HttpOnly + SameSite=Strict', /HttpOnly/i.test(attrs) && /SameSite=Strict/i.test(attrs), attrs);
   check('本地 http 下不加 Secure', !/Secure/i.test(attrs), attrs);
   const seen = await get('/admin', admin, ipOf(12));
   check('带上会话能看队列', seen.status === 200, String(seen.status));
-  const forged = await get('/admin', 'bbs_admin=9999999999.' + '0'.repeat(64), ipOf(12));
+  check('审核台显示公开身份默认为匿名', seen.body.includes('公开身份：<b>匿名模式'), '');
+  const forged = await get('/admin', 'bbs_admin=' + 'f'.repeat(32) + '.' + (NOW_TS() + 3600) + '.' + '0'.repeat(64), ipOf(12));
   check('签名不对的 cookie 401', forged.status === 401, String(forged.status));
   const expPast = String(NOW_TS() - 10);
-  const expired = 'bbs_admin=' + expPast + '.' + (await hmacHex(ADMIN_KEY, `admin|${expPast}`));
+  const expired = 'bbs_admin=' + 'e'.repeat(32) + '.' + expPast + '.' + (await hmacHex(ADMIN_KEY, `admin|${'e'.repeat(32)}|${expPast}`));
   const old = await get('/admin', expired, ipOf(12));
   check('签名对但已过期的 cookie 401', old.status === 401, String(old.status));
   const junk = await get('/admin', 'bbs_admin=abc', ipOf(12));
   check('形状不对的 cookie 401', junk.status === 401, String(junk.status));
+
+  // 默认匿名；必须显式开启站长公开身份，公开页才切到 owner 表单。
+  const idOn = await post('/admin/identity', { on: '1' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  ownerCookie = cookieValue(idOn.cookies, 'bbs_owner');
+  check('开启站长身份 303', idOn.status === 303 && idOn.loc.includes('identity_on'), `${idOn.status} ${idOn.loc}`);
+  check('开启后发 bbs_owner（session_id.exp.mac）', /^bbs_owner=[0-9a-f]{32}\.[0-9]+\.[0-9a-f]{64}$/.test(ownerCookie), ownerCookie.slice(0, 40));
+  const ownerAttrs = idOn.cookies.find((c) => c.startsWith('bbs_owner=')) ?? '';
+  check('owner cookie Path=/ + HttpOnly + SameSite=Lax', /Path=\//i.test(ownerAttrs) && !/Path=\/admin/i.test(ownerAttrs) && /HttpOnly/i.test(ownerAttrs) && /SameSite=Lax/i.test(ownerAttrs), ownerAttrs);
+  const identityOn = await get('/admin', admin, ipOf(12));
+  check('审核台显示站长模式', identityOn.body.includes('公开身份：<b>站长模式'), '');
 }
 
 // ---------------------------------------------------------------- 站长发文
@@ -281,14 +295,19 @@ console.log('\n站长发文');
   check('未登录不能发文', anon.status === 401, String(anon.status));
   const res = await post('/admin/write', { board: 'log', title, body: '站长文章正文。', pinned: '1', featured: '1' }, { cookie: admin, ip: ipOf(14), origin: BASE });
   check('站长发文 303', res.status === 303, `${res.status} ${res.loc}`);
-  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
   check('直接 approved，不走待审', row.status === 'approved', String(row.status));
   check('固定署名 Lu Xueqi', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('站长文章 author_role=owner / author_hash=owner', row.author_role === 'owner' && row.author_hash === 'owner', `${row.author_role}/${row.author_hash}`);
   check('发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
   const pub = await get(`/post/${row.id}`);
   check('文章公开可见', pub.status === 200 && pub.body.includes(title) && pub.body.includes('Lu Xueqi'), String(pub.status));
+  check('文章公开页有站长徽标', pub.body.includes('role-owner') && pub.body.includes('[站长]'), '');
   const board = await get('/b/log?sort=new');
   check('文章带置顶徽标在板块列表', board.body.includes(title) && board.body.includes('▲'), '');
+  check('板块列表带站长徽标', board.body.includes('role-owner') && board.body.includes('[站长]'), '');
+  const home = await get('/');
+  check('首页最新动态带站长徽标', home.body.includes(title) && home.body.includes('role-owner'), '');
   if (row.id) {
     d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
     d1(`DELETE FROM posts WHERE id = ${row.id}`);
@@ -305,9 +324,10 @@ console.log('\n站长在全站发帖/回复');
   check('站长表单没有 Turnstile', !form.body.includes('data-turnstile'));
   const res = await post('/owner/submit', { intent: 'post', board: 'tea', title, body: '站长分区正文。', pinned: '1', featured: '1' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
   check('站长分区发帖 303', res.status === 303, `${res.status} ${res.loc}`);
-  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
   check('分区帖直接 approved', row.status === 'approved', String(row.status));
   check('分区帖固定署名', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('分区帖 author_role=owner / author_hash=owner', row.author_role === 'owner' && row.author_hash === 'owner', `${row.author_role}/${row.author_hash}`);
   check('分区帖发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
   const pub = await get(`/post/${row.id}`);
   check('分区帖公开可见', pub.status === 200 && pub.body.includes(title), String(pub.status));
@@ -317,8 +337,9 @@ console.log('\n站长在全站发帖/回复');
   check('站长帖里回复表单也走 /owner/submit', replyForm.status === 200 && replyForm.body.includes('action="/owner/submit"') && !replyForm.body.includes('data-turnstile'), String(replyForm.status));
   const reply = await post('/owner/submit', { intent: 'reply', post: String(row.id), board: 'tea', body: '站长分区回复。' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
   check('站长分区回复 303', reply.status === 303, `${reply.status} ${reply.loc}`);
-  const rr = d1(`SELECT status, author_name FROM replies WHERE post_id = ${row.id} ORDER BY id DESC LIMIT 1`)[0] ?? {};
+  const rr = d1(`SELECT status, author_name, author_role FROM replies WHERE post_id = ${row.id} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('站长回复 approved + 固定署名', rr.status === 'approved' && rr.author_name === 'Lu Xueqi', `${rr.status}/${rr.author_name}`);
+  check('站长回复 author_role=owner', rr.author_role === 'owner', String(rr.author_role));
   const denied = await post('/owner/submit', { intent: 'post', board: 'tea', title: '访客越权', body: 'x' }, { ip: ipOf(15), origin: BASE });
   check('访客 /owner/submit 401', denied.status === 401, String(denied.status));
   d1(`DELETE FROM mod_log WHERE target_type IN ('post','reply') AND target_id IN (${row.id}, (SELECT id FROM replies WHERE post_id = ${row.id}))`);
@@ -413,6 +434,7 @@ let logged = '';
   const again = await post('/admin', { kind: 'post', id: String(denyId1), action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('重复点通过仍返回回执', again.status === 303 && again.done === 'approve', `${again.status}`);
   check('重复放行不会改状态', d1(`SELECT status FROM posts WHERE id = ${denyId1}`)[0].status === 'approved');
+  check('重复放行不写成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=${denyId1}`)[0].n === 1);
 
   const r1 = await post('/admin', { kind: 'reply', id: String(replyDenyId), action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('通过回复 → 303', r1.status === 303 && r1.done === 'approve', `${r1.status} ${r1.loc}`);
@@ -447,6 +469,7 @@ let logged = '';
   check('动作参数不合法 → 303 e=bad', junk.status === 303 && junk.e === 'bad', `${junk.status} ${junk.loc}`);
   const ghost = await post('/admin', { kind: 'post', id: '999999', action: 'approve' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('对不存在的行下动作不报错', ghost.status === 303 && ghost.done === 'approve', `${ghost.status} ${ghost.loc}`);
+  check('不存在的目标没有写成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=999999`)[0].n === 0);
   const cross = await post('/admin', { kind: 'post', id: String(cleanId), action: 'approve' }, { cookie: admin, ip: ipOf(12), origin: 'https://evil.example' });
   check('跨源表单提交 403', cross.status === 403, String(cross.status));
   check('跨源那一下没改变状态', d1(`SELECT status FROM posts WHERE id = ${cleanId}`)[0].status === 'pending');
@@ -497,6 +520,92 @@ console.log('\n分区公告与置顶/精华');
   check('置顶/精华写进 mod_log（4 条）', flagLogs.length === 4, JSON.stringify(flagLogs));
 }
 
+// ---------------------------------------------------------------- 待审回复的父帖边界
+console.log('\n待审回复的父帖边界');
+{
+  const T59 = {
+    deletePost: 'B59删除父帖',
+    orphanPending: 'B59父帖未审回复',
+    orphanApproved: 'B59父帖已审回复',
+    normalPost: 'B59正常父帖',
+    normalPending: 'B59正常待审回复',
+    invalidPost: 'B59已删除父帖',
+    invalidReply: 'B59失效父帖待审回复',
+    concurrentPost: 'B59并发审核父帖',
+    concurrentReply: 'B59并发审核回复',
+  };
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
+      VALUES (8900, 'tea', ${q(T59.deletePost)}, 'B59 待删父帖', 'B59父帖作者', 'b59-seed', 'pending', '2026-12-01T00:00:00.000Z', NULL, 2, '2026-12-01T00:00:02.000Z')`);
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8910, 'tea', ${q(T59.normalPost)}, 'B59 正常父帖', 'B59正常作者', 'b59-seed', 'approved', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`);
+  d1(`INSERT INTO replies (id, post_id, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8901, 8900, ${q(T59.orphanPending)}, 'B59待审回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL),
+             (8902, 8900, ${q(T59.orphanApproved)}, 'B59已审回复者', 'b59-seed', 'approved', '2026-12-01T00:00:02.000Z', '2026-12-01T00:00:02.000Z'),
+             (8911, 8910, ${q(T59.normalPending)}, 'B59正常回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL),
+             (8912, 8910, ${q(T59.concurrentReply)}, 'B59正常并发回复者', 'b59-seed', 'pending', '2026-12-01T00:00:03.000Z', NULL)`);
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8920, 'tea', ${q(T59.invalidPost)}, 'B59 已删除父帖', 'B59失效作者', 'b59-seed', 'deleted', '2026-12-01T00:00:00.000Z', NULL),
+             (8922, 'tea', ${q(T59.concurrentPost)}, 'B59 并发审核父帖', 'B59并发作者', 'b59-seed', 'pending', '2026-12-01T00:00:00.000Z', NULL)`);
+  d1(`INSERT INTO replies (id, post_id, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8921, 8920, ${q(T59.invalidReply)}, 'B59失效回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL)`);
+
+  const before = await get('/admin?level=0', admin, ipOf(12));
+  check('待审回复要求父帖 approved：正常父帖下的待审回复可见', before.body.includes(T59.normalPending), '');
+  check('父帖未审时其待审回复不进入队列', !before.body.includes(T59.orphanPending), '');
+  check('父帖已删除但回复仍 pending 时也不进入队列', !before.body.includes(T59.invalidReply), '');
+  check('待删父帖本身仍在待审队列', before.body.includes(T59.deletePost), '');
+
+  const del = await post('/admin', { kind: 'post', id: '8900', action: 'delete', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('删除待审父帖 → 303 done=delete', del.status === 303 && del.done === 'delete', `${del.status} ${del.loc}`);
+  const postRow = d1(`SELECT status, reply_count, last_reply_at FROM posts WHERE id=8900`)[0] ?? {};
+  check('父帖软删除', postRow.status === 'deleted', String(postRow.status));
+  check('父帖计数清零', Number(postRow.reply_count) === 0 && postRow.last_reply_at === null, JSON.stringify(postRow));
+  const replies = d1(`SELECT id, status FROM replies WHERE post_id=8900 ORDER BY id`);
+  check('所属 pending/approved 回复全部软删除', replies.length === 2 && replies.every((r) => r.status === 'deleted'), JSON.stringify(replies));
+  const after = await get('/admin?level=0', admin, ipOf(12));
+  check('删除父帖后回复不再出现在待审队列', !after.body.includes(T59.deletePost) && !after.body.includes(T59.orphanPending) && !after.body.includes(T59.orphanApproved));
+
+  const approveGone = await post('/admin', { kind: 'reply', id: '8901', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('对已删除父帖的回复审核请求仍返回回执', approveGone.status === 303 && approveGone.done === 'approve', `${approveGone.status} ${approveGone.loc}`);
+  check('父帖失效的回复没有被放行', d1(`SELECT status FROM replies WHERE id=8901`)[0]?.status === 'deleted');
+  check('父帖失效的回复没有写 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8901`)[0]?.n === 0);
+
+  const approveNormal = await post('/admin', { kind: 'reply', id: '8911', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('正常父帖下的待审回复可以放行', approveNormal.status === 303 && approveNormal.done === 'approve', `${approveNormal.status}`);
+  check('正常回复放行后状态 approved', d1(`SELECT status FROM replies WHERE id=8911`)[0]?.status === 'approved');
+  check('正常回复放行后父帖计数结算', d1(`SELECT reply_count FROM posts WHERE id=8910`)[0]?.reply_count === 1);
+
+  // 真正的异常数据：父帖已 deleted，回复本身仍是 pending（不是级联后的 deleted）。
+  const approveInvalid = await post('/admin', { kind: 'reply', id: '8921', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('父帖已删除但回复仍 pending：审核请求有回执', approveInvalid.status === 303 && approveInvalid.done === 'approve', `${approveInvalid.status}`);
+  check('父帖已删除但回复仍 pending：不得被放行', d1(`SELECT status FROM replies WHERE id=8921`)[0]?.status === 'pending');
+  check('父帖已删除但回复仍 pending：不写 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8921`)[0]?.n === 0);
+
+  // 同一 pending 主题并发两次通过：状态只转换一次，成功审计只出现一次。
+  const twoPostApprovals = await Promise.all([
+    post('/admin', { kind: 'post', id: '8922', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+    post('/admin', { kind: 'post', id: '8922', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+  ]);
+  check('并发审核同一主题：两个请求都有回执', twoPostApprovals.every((r) => r.status === 303 && r.done === 'approve'), JSON.stringify(twoPostApprovals.map((r) => `${r.status}/${r.done}`)));
+  check('并发审核同一主题：最终 approved', d1(`SELECT status FROM posts WHERE id=8922`)[0]?.status === 'approved');
+  check('并发审核同一主题：只有一条 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=8922`)[0]?.n === 1);
+
+  // 同一 pending 回复并发通过：计数只按已审回复结算，成功审计只一条。
+  const twoReplyApprovals = await Promise.all([
+    post('/admin', { kind: 'reply', id: '8912', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+    post('/admin', { kind: 'reply', id: '8912', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+  ]);
+  check('并发审核同一回复：两个请求都有回执', twoReplyApprovals.every((r) => r.status === 303 && r.done === 'approve'), JSON.stringify(twoReplyApprovals.map((r) => `${r.status}/${r.done}`)));
+  check('并发审核同一回复：最终 approved', d1(`SELECT status FROM replies WHERE id=8912`)[0]?.status === 'approved');
+  check('并发审核同一回复：只有一条 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8912`)[0]?.n === 1);
+  check('并发审核同一回复：父帖计数不重复结算', d1(`SELECT reply_count FROM posts WHERE id=8910`)[0]?.reply_count === 2);
+
+  // 清场，避免影响后续“队列收敛”断言。
+  d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8930`);
+  d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8930`);
+  d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8930`);
+}
+
 // ---------------------------------------------------------------- 收尾
 console.log('\n队列收敛与退出');
 {
@@ -509,16 +618,24 @@ console.log('\n队列收敛与退出');
   check('GET /admin/logout 405', logoutGet.status === 405, String(logoutGet.status));
   const logoutAnon = await post('/admin/logout', {}, { ip: ipOf(12) });
   check('没有会话时退出 401', logoutAnon.status === 401, String(logoutAnon.status));
+  const idOff = await post('/admin/identity', { on: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('关闭站长身份 303', idOff.status === 303 && idOff.loc.includes('identity_off'), `${idOff.status} ${idOff.loc}`);
+  const disabledPublic = await get('/b/tea', ownerCookie, ipOf(12));
+  check('关闭后旧 bbs_owner 不再切站长表单', disabledPublic.body.includes('action="/submit"') && !disabledPublic.body.includes('action="/owner/submit"'));
+  const disabledOwnerPost = await post('/owner/submit', { intent: 'post', board: 'tea', title: '关闭后越权', body: 'x' }, { cookie: ownerCookie, ip: ipOf(16), origin: BASE });
+  check('关闭后旧 bbs_owner 发帖 401', disabledOwnerPost.status === 401, String(disabledOwnerPost.status));
   const out = await post('/admin/logout', {}, { cookie: admin, ip: ipOf(12), origin: BASE });
   const cleared = (out.cookies.find((c) => c.startsWith('bbs_admin=')) ?? '');
   check('退出 → 303 回主板', out.status === 303 && out.path === '/', `${out.status} ${out.loc}`);
   check('退出把 cookie 置空并设 Max-Age=0', /bbs_admin=;/.test(cleared) && /Max-Age=0/i.test(cleared), cleared);
   const afterOut = await get('/admin', admin, ipOf(12));
-  check('旧 cookie 仍能用（服务端无状态，退出只清浏览器侧）', afterOut.status === 200, String(afterOut.status));
+  check('服务端撤销后旧 cookie 立即失效', afterOut.status === 401, String(afterOut.status));
+  const revoked = d1(`SELECT revoked_at FROM admin_sessions WHERE session_id = ${q(admin.split('.')[0].replace('bbs_admin=', ''))}`)[0] ?? {};
+  check('会话行写了 revoked_at', !!revoked.revoked_at, String(revoked.revoked_at));
   const log = d1(`SELECT action, target_type, target_id, ip_hash FROM mod_log WHERE ip_hash=${logged} ORDER BY id`);
   check('本来源的 mod_log 都有 ip_hash', log.length > 0 && log.every((r) => typeof r.ip_hash === 'string' && r.ip_hash.length === 64), JSON.stringify(log.slice(0, 2)));
   const core = ['approve', 'reject', 'delete'];
-  check('内容动作日志齐全（重复放行与空目标也各记一行）', log.filter((r) => core.includes(r.action)).length === 7, String(log.filter((r) => core.includes(r.action)).length));
+  check('内容动作日志只记真实变更（5 条）', log.filter((r) => core.includes(r.action)).length === 5, String(log.filter((r) => core.includes(r.action)).length));
   const extras = ['notice', 'pin', 'unpin', 'feature', 'unfeature'];
   check('公告/置顶/精华动作也记了（6 条）', log.filter((r) => extras.includes(r.action)).length === 6, String(log.filter((r) => extras.includes(r.action)).length));
   const cleanFront = await get(`/post/${cleanId}`);

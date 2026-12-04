@@ -2,6 +2,7 @@ import type { Board, Message, Thread, ThreadDetail, ThreadPage, ThreadSort } fro
 import { threadUrl } from './queries';
 import { ASSET_VERSION, esc } from './render';
 import { OWNER_NAME } from './owner-identity';
+import { authorLabel } from './author';
 import { renderMarkdown } from './markdown';
 
 /** 服务器在边缘、读者在各地，所以时间一律显式标 UTC+8，不给「本地时间」这种含混说法。 */
@@ -62,7 +63,7 @@ function threadRow(t: Thread, index: number): string {
   <span class="row-idx">${String(index + 1).padStart(2, '0')}</span>
   <a class="t" href="${href}">${flagsHtml(t.pinned, t.featured)}${esc(t.title)}</a>
   <span class="row-tags"><span class="tag">${t.reply_count} 回</span><span class="tag">${t.views} 阅</span></span>
-  <span class="meta"><span class="num">#${t.id}</span> · ${esc(t.author_name)} · ${esc(fmt(t.created_at))}</span>
+  <span class="meta"><span class="num">#${t.id}</span> · ${authorLabel(t.author_name, t.author_role)} · ${esc(fmt(t.created_at))}</span>
 </li>`;
 }
 
@@ -366,12 +367,12 @@ export function threadHtml({ thread, board, replyTo = null }: ThreadViewInput, w
     const depth = depthOf(r);
     const report = owner ? '' : ` · ${reportLink('reply', r.id)}`;
     const quote = parent
-      ? `<blockquote class="reply-quote"><a href="#r-${parent.id}">回复 #${parent.id}</a> · ${esc(parent.author_name)}：${esc(quoteExcerpt(parent.body_md))}</blockquote>`
+      ? `<blockquote class="reply-quote"><a href="#r-${parent.id}">回复 #${parent.id}</a> · ${authorLabel(parent.author_name, parent.author_role)}：${esc(quoteExcerpt(parent.body_md))}</blockquote>`
       : r.parent_reply_id
         ? `<p class="reply-quote dim">回复 #${r.parent_reply_id}（不可见）</p>`
         : '';
     return `<li class="reply-item depth-${depth}${isOp ? ' is-op' : ''}" id="r-${r.id}" style="--depth:${depth}">
-  <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)}${isOp ? ' <span class="tag op">楼主</span>' : ''} · ${esc(fmt(r.created_at))}${r.edited_at ? ' · 已编辑' : ''}${parent ? ` · 回复 #${parent.id}` : ''}${report} · <a class="dim small" href="${selfPath}?reply=${r.id}#reply-form">回复</a></div>
+  <div class="head"><span class="num">${i + 1}楼</span> · ${authorLabel(r.author_name, r.author_role)}${isOp ? ' <span class="tag op">楼主</span>' : ''} · ${esc(fmt(r.created_at))}${r.edited_at ? ' · 已编辑' : ''}${parent ? ` · 回复 #${parent.id}` : ''}${report} · <a class="dim small" href="${selfPath}?reply=${r.id}#reply-form">回复</a></div>
   ${quote}
   ${owner ? `<div class="owner-actions"><a class="dim small" href="/edit?kind=reply&amp;id=${r.id}">编辑</a>${deleteForm('reply', r.id, '删除这楼')}</div>` : ''}
   <div class="md">${body.html}</div>
@@ -392,7 +393,7 @@ export function threadHtml({ thread, board, replyTo = null }: ThreadViewInput, w
 <p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
 ${threadFlags ? `<p class="hero-tags">${threadFlags}</p>` : ''}
 <h1>${esc(thread.title)}</h1>
-<p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} <span class="tag op">楼主</span> · ${esc(fmt(thread.created_at))}${thread.edited_at ? ' · 已编辑' : ''} · ${thread.views} 阅 · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
+<p class="meta"><span class="num">#${thread.id}</span> · ${authorLabel(thread.author_name, thread.author_role)} <span class="tag op">楼主</span> · ${esc(fmt(thread.created_at))}${thread.edited_at ? ' · 已编辑' : ''} · ${thread.views} 阅 · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
 </header>
 ${write.notice}
 ${postEdit}

@@ -11,7 +11,7 @@
  *   5. 待审回复不动 posts.reply_count / last_reply_at，放行时才结算——否则没过审的内容会先把帖子顶到列表前面。
  */
 import type { Env } from './env';
-import { adminEnabled, isProduction, runtimeMode, secureCookies, writesEnabled, type RuntimeMode } from './config';
+import { isProduction, runtimeMode, secureCookies, writesEnabled, type RuntimeMode } from './config';
 import type { WriteCtx } from './pages';
 import { noticeHtml } from './pages';
 import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
@@ -28,9 +28,8 @@ import {
   visitorCookie,
   VISITOR_COOKIE,
   verifyVisitor,
-  verifyOwner,
-  OWNER_COOKIE,
 } from './security';
+import { getOwnerSession } from './admin-session';
 import { aliasFor } from './alias';
 
 export const LIMITS = {
@@ -89,18 +88,24 @@ export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCt
     const vid = await verifyVisitor(env.AUTH_SALT, readCookie(request.headers.get('Cookie'), VISITOR_COOKIE));
     if (vid) viewerHash = await authorHash(env.AUTH_SALT, vid);
   }
-  const ownerCookieRaw = readCookie(request.headers.get('Cookie'), OWNER_COOKIE);
-  const owner = env.ADMIN_KEY ? await verifyOwner(env.ADMIN_KEY, ownerCookieRaw) : false;
-  const ownerOpen = owner && adminEnabled(env).open;
+  const ownerSession = await getOwnerSession(env, request);
+  const owner = !!ownerSession;
   return {
-    open: gate.open || ownerOpen,
-    owner: ownerOpen,
-    sitekey: gate.open && !ownerOpen ? (env.TURNSTILE_SITEKEY ?? '') : '',
+    open: gate.open || owner,
+    owner,
+    sitekey: gate.open && !owner ? (env.TURNSTILE_SITEKEY ?? '') : '',
     ts: Math.floor(Date.now() / 1000),
     notice: noticeHtml(new URL(request.url).searchParams),
     viewerHash,
     mediaOpen: !!env.BBS_MEDIA,
   };
+}
+
+/** 带站长或访客作者身份的页面不能进共享缓存；页面会因 cookie 改变表单与编辑入口。 */
+export function personalizationHeaders(write: WriteCtx): Record<string, string> {
+  return write.owner || write.viewerHash
+    ? { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
+    : {};
 }
 
 async function verifyTurnstile(env: Env, token: string, ip: string, mode: RuntimeMode): Promise<boolean> {
@@ -323,10 +328,10 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     }
   }
 
-  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
-  const replySql = `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+  const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                   VALUES (?1, ?2, NULL, ?3, ?4, ?5, 'visitor', ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+  const replySql = `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, author_role, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                    VALUES (?1, ?2, ?3, ?4, ?5, 'visitor', ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
   const attachSql = `INSERT INTO attachments (target_type, target_id, r2_key, mime, bytes, created_at)
                      VALUES (?1, last_insert_rowid(), ?2, ?3, ?4, ?5)`;
 

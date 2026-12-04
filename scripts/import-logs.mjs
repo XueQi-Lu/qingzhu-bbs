@@ -7,13 +7,13 @@
  * slug 原样带过来，配合 functions/log/[slug].ts，老地址 /log/<slug> 在新站是同一个形状，
  * 作品集那边只需要一条通配 301。
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 const SRC = process.argv[2] ?? '../personal-site/content/posts';
-// 0004：0003 已经给了 flags 迁移（migrations/0003_flags.sql），这个号不能撞。
-const OUT = process.argv[3] ?? './migrations/0004_import_logs.sql';
+// 导入产物不是 Wrangler 迁移：放到 migrations-local/，否则 d1 migrations list 会把它当成待应用项。
+const OUT = process.argv[3] ?? './migrations-local/0004_import_logs.sql';
 const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/;
 
 const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
@@ -69,6 +69,7 @@ VALUES ('log', ${quote(r.title)}, ${quote(r.slug)}, ${quote(r.body)}, 'Lu Xueqi'
 ON CONFLICT (slug) DO NOTHING;`;
 });
 
+mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, `${header}\n${statements.join('\n\n')}\n`, 'utf8');
 
 console.log(`扫描 ${files.length} 个文件 → 导入 ${rows.length} 篇 → 写入 ${OUT}`);

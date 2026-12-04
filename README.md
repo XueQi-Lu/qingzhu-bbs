@@ -3,6 +3,10 @@
 黑白终端风的论坛。Cloudflare **Pages Functions + D1**，页面**服务端渲染**，读帖不需要 JavaScript。
 和作品集 `personal-site`（www.luxueqi.cc.cd）是两个独立仓库、两个独立 Pages 项目：作品集保持「零后端、零外部请求」，写数据的复杂度全部关在这个子域里。
 
+> **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
+>
+> **B5 分支状态（2026-12-05）**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`；**PR 未合并**。Cloudflare Pages PR 预览已部署成功，**Production Pages 未部署新版本**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
+
 ## 规则怎么定的
 
 - **三层结构**：板块 → 帖子 → 回复。板块进 URL（`/b/<board>`），帖子按楼号（`/post/<123>`）。上一贴/下一贴只在本板块内，不跨区。
@@ -105,7 +109,7 @@ src/
   security.ts     sha256、按天滚动的 IP 哈希、HMAC 签名、constantTimeEqual、AUTH_SALT 缺失即拒绝写入
   env.ts          Env / Ctx / 行类型（BBS_DB / BBS_MEDIA）
 scripts/
-  import-logs.mjs           读作品集 content/posts/*.md 生成 0004_import_logs.sql
+  import-logs.mjs           读作品集 content/posts/*.md 生成 migrations-local/0004_import_logs.sql（不是 Wrangler 迁移）
   import-lexicon.mjs        钉死上游 commit，把敏感词表裁成 lexicon/ 的三桶字表；--check 查产物漂移
   fixtures-readonly.sql     本地验收用的演示数据（不要往远端库上跑）
   fixtures-injection.sql    注入探针数据：控制字符、实体、协议、引号、CRLF、怪 slug
@@ -149,6 +153,8 @@ npm run check:write                  # 写入与限流断言，会自己播种 4
 npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
 npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口
+npm run check:admin-content          # 全站内容管理：筛选/分页/编辑/删除/置顶/加精
+npm run check:admin-identity         # 0011 回填 / 默认匿名 / 身份开关 / 会话撤销 / 审计
 npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台
 npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行
 npm run check:thread                 # 浏览量 / 楼主 / 引用层级 / 作者编辑
@@ -172,48 +178,110 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
-## B4.16 站长全站发帖/回复（2026-12-04，本地）
+## B4.16 站长全站发帖/回复（2026-12-04，已上线）
 
-- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。
+- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。**B5.3 已改为登录默认匿名，`bbs_owner` 只在手动开启站长身份后下发；本节保留 B4.16 当时行为。**
 - **公开页站长表单**：`buildWriteCtx` 验证 `bbs_owner` 后，任意开放板块/帖子出现站长版表单，固定署名、无 Turnstile、直接 approved；主题可勾置顶/精华，回复支持引用/层级。表单提交到 `/owner/submit`，访客仍走原 `/submit` + Turnstile + 匿名别名。
 - **边界**：只读板块（藏经阁）仍不可发；回复目标必须 approved 且板块开放；访客的 `bbs_owner` 不存在时 `/owner/submit` 返回 401；写 `mod_log(owner_publish/owner_reply)`。
 - **回归**：`check:admin` **153 / 0**（登录双 cookie、站长分区发帖/回复、置顶/精华、无 Turnstile、访客越权拒绝等 14 条）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **793**；`tsc` 干净。
-- **待推**：B4.16 在本地；生产仍是 B4.15。
+- **状态**：代码已合并（`main 7282cb7`），随 Pages `1994c83e` 上线；本阶段无新增迁移。
 
-## B4.15 站长发文与发布即置顶（2026-12-04，本地）
+## B5 管理员身份与完整内容管理（2026-12-05，分支）
+
+### B5.1 身份模型
+
+- **数据库**：`0011_admin_identity.sql` 给 `posts`/`replies` 加 `author_role`，默认 `visitor`，只允许 `visitor|owner`。
+- **历史回填**：只认 `mod_log` 的 `owner_publish`/`owner_reply`；对应的帖/回复改为 `owner`，并统一到 `OWNER_NAME`/`OWNER_HASH`。同名但没有日志的内容保持 `visitor`，不按名字猜。
+- **统一写入**：`src/owner-write.ts` 是 `/admin/write` 与 `/owner/submit` 的唯一站长 SQL 入口；两条路径都写 `author_role='owner'`，内容与日志尽量同批。`OWNER_HASH` 只是内容标记，不做登录或权限判断。
+- **展示**：`src/author.ts` 依据数据库 `author_role` 输出 `Lu Xueqi [站长]`；首页最新、板块列表、帖子楼主、回复楼层和引用都覆盖。`楼主` 徽标仍独立保留。
+- **兼容**：普通访客仍走 `bbs_vid`、武侠别名和自动审核；访客插入显式写 `author_role='visitor'`，表单里的角色字段一律忽略。
+
+### B5.2 内容管理
+
+- **`/admin/content`**：全站已发布帖子/回复的独立管理页，不再受审核台「最近 12 条」限制；支持主题/回复、板块、身份、日期、关键词筛选和分页。
+- **帖子动作**：编辑标题/正文、删除、置顶/取消、加精/取消；编辑保持 `approved`，不进入普通审核队列，编辑后重新清洗并扫描词表。
+- **回复动作**：编辑/删除，查看所在帖子、作者、楼层与引用关系；删除回复重算 `reply_count`/`last_reply_at`，删除帖子会一并软删其回复，附件路由因目标不再 approved 返回 404。
+- **作者保持**：管理动作只改内容/状态/标记，不改原作者的 `author_name`、`author_hash`、`author_role`。
+
+### B5.3 公开身份与服务端会话
+
+- **`0012_admin_sessions.sql`**：新增 `admin_sessions(session_id, created_at, expires_at, revoked_at, owner_mode, ip_hash)`；`bbs_admin`/`bbs_owner` 都只带 `session_id.exp.mac`，有效性以服务端行为准。
+- **登录默认匿名**：登录只发 `bbs_admin`，不再自动发 `bbs_owner`；后台权限立即可用，公开页仍是普通匿名表单。
+- **身份开关**：`/admin` 的「公开身份」区域开启/关闭站长模式；开启写 `owner_mode=1` 并下发 `bbs_owner`，关闭写 `0` 并清 cookie。`bbs_owner` 必须同时满足签名、未过期会话、`owner_mode=1`。
+- **撤销**：退出、关闭身份、会话过期或 `ADMIN_KEY` 轮换后，旧 cookie 即使被复制也不能继续使用；`bbs_admin` 仍限定 `Path=/admin`，`bbs_owner` 为 `Path=/`，均 HttpOnly、SameSite，生产 Secure。
+- **缓存边界**：站长或访客作者身份会改变公开页表单/编辑入口，这类页面返回 `private, no-store` + `Vary: Cookie`；匿名只读页仍保持 `must-revalidate`。
+
+### B5.4/B5.5 审计与后台导航
+
+- **审计**：`mod_log` 增加 `actor_name`；审核/公告/置顶/加精/编辑/删除/站长发布/登录/退出/身份开关都带操作者、目标、时间、`ip_hash` 和原因。站长内容编辑/删除记 `owner_edit`/`owner_delete`。
+- **导航**：`待审核 / 内容管理 / 站长发帖 / 身份模式 / 管理日志`；`/admin/log` 只读显示最近 100 条。后台仍是 SSR、原生表单、零自有 JS、`no-store`、`noindex`。
+
+### B5.6 删除一致性
+
+- `/admin/content` 的回复查询同时要求 `replies.status='approved'` 与父帖 `posts.status='approved'`，删除父帖后历史回复不再出现在后台已发布列表。
+- 作者 `/delete`、举报 `delete_target`、后台内容删除三条路径都会软删父帖的所属回复并清零 `reply_count`/`last_reply_at`；不物理删除历史内容。
+- `deleteContentPost()` 的返回值改为反映帖子本身的更新结果，而不是第一条回复更新；无回复帖子删除也返回明确成功。
+- 新增作者删除、举报删除、后台删除、无回复删除及帖子/回复附件 404 断言；`check:admin-content` 现 **82 / 0**。
+
+### B5.7 个性化缓存隔离
+
+- 站长/访客作者身份会改变公开页表单与编辑入口；这类页面返回 `Cache-Control: private, no-store` 和 `Vary: Cookie`，匿名只读页仍为 `public, max-age=0, must-revalidate`。
+
+### B5.8 缓存验收补齐
+
+- `check:admin-identity` 增加三类真实 HTTP 响应头断言：
+  - 有效 `bbs_owner` 的站长页面；
+  - 用实际 `/submit` 得到的有效 `bbs_vid` 请求作者页面；
+  - 不带身份 cookie 的匿名页面。
+- 身份专项本地 D1 结果 **65 / 0**。
+- PR #1 的 Cloudflare Pages 预览环境已部署成功；这是预览环境，不是 Production。
+
+### B5.9 待审回复一致性
+
+- 待审回复查询要求父帖 `approved`，父帖删除/未审时回复不进入审核队列。
+- 审核台删除主题时同批软删除所属 `pending`/`approved` 回复，`reply_count=0`、`last_reply_at=NULL`。
+- 父帖失效的回复不能通过审核放行；审核动作只在目标真实更新时写成功日志。
+- 同一 pending 主题/回复并发审核只产生一次状态转换和一条成功审计；回复计数不重复结算。
+- 新增专项测试后 `check:admin` 本地 D1 为 **196 / 0**。
+
+**测试口径**：本轮实际执行 `check:admin` **196 / 0** 和 `tsc`；B5.8 实际执行 `check:admin-identity` **65 / 0**；`check:admin-content` **82 / 0**、`check:reports` 125 / 0 等为之前本地结果，未在 B5.9 重跑。`check:injection` 43、`check:lexicon` 61 未重跑。以上均为本地 D1，不是生产实测。
+
+**状态**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`，**PR 未合并**。Cloudflare Pages PR 预览已部署成功；**Production Pages 未部署新版本**。生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
+
+## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 
 - **不引入访客账号**：站长继续用 `/admin` 的 `ADMIN_KEY` 会话；后台新增「写文章（望月台）」入口 `/admin/write`。
-- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。
+- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。**B5.1 已按 `mod_log` 证据把历史站长文章统一回填为 `author_hash='owner'`、`author_role='owner'`。**
 - **直接发布**：文章 `status='approved'`，不走先审；表单里的「置顶 / 精华」勾选直接写 `posts.pinned/featured`，编辑后台不用再补点。
 - **审计**：写 `mod_log(action='owner_publish', actor='admin')`；文章落在望月台（无 slug，地址是 `/post/<id>`）。
 - **回归**：`check:admin` **139 / 0**（新增站长发文 8 条：未登录 401、固定署名、直接 approved、置顶/精华、公开可见、板块置顶徽标等）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **779**；`tsc` 干净。
-- **待推**：B4.15 在本地；生产仍是 B4.14。
+- **状态**：代码已合并/已部署（随 B4.16）；生产 D1 无新增迁移。
 
-## B4.14 静态资源改成带版本的文件名（2026-12-04，本地）
+## B4.14 静态资源改成带版本的文件名（2026-12-04，已上线）
 
 - **根因**：除了 canonical 被回滚到 B4.9（已提升回 B4.13），线上 CSS/JS 的缓存规则按**路径**命中、忽略 query——`bbs.css?v=b4.13` 仍拿到旧 B4.9 内容，于是新 HTML 配旧 CSS/JS，出现巨大图标、01 覆盖顶底、确认脚本不生效。
 - **修正**：CSS/JS/favicon 改成带版本的文件名（`bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、`favicon.20261204-b4.14.*`），HTML 直接换路径，不再依赖 query 绕过；旧文件保留给旧页面。以后改 CSS/JS 要同步复制并 bump 文件名。
 - **回归**：`check:local` **104 / 0**、`check:security` 57 / 0、`check:injection` 43 / 0、`check:media` 79 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:thread` 36 / 0；`check:lexicon` 61 未重跑。合计 **771**；`tsc` 干净。
-- **待推**：B4.14 在本地；生产 canonical 已是 B4.13，但资源路径仍是旧的，推上去后强制刷新一次。
+- **状态**：已合并/已部署；`b4.14` 仍是当前线上资源版本。
 
-## B4.13 板块小图标（2026-12-04，本地）
+## B4.13 板块小图标（2026-12-04，已上线）
 
 - 五个板块各一个同风格线框 SVG：静竹轩（竹）、武艺（剑）、心法（阴阳）、望月台（月）、藏经阁（书）；首页板块列表和板块页标题都用同一套，图标随行 hover 变白。
 - 纯内联 SVG，不新增图片请求/脚本；`ASSET_VERSION` 到 `20261204-b4.13`。
 - **回归**：`check:local` **104 / 0**（新增五个图标 1 条、板块页标题图标 1 条）、`check:security` 57 / 0；其余沿用 B4.12 的 769，合计 **771**；`tsc` 干净。
 - **截图**：[首页板块图标](docs/assets/m-b4-13-home-866.png)、[板块页标题图标](docs/assets/m-b4-13-board-866.png)。
-- **待推**：B4.10–B4.13 都在本地，生产仍是 B4.9。
+- **状态**：已合并/已部署（随 B4.16 Pages `1994c83e`）。
 
-## B4.12 发帖/回复确认弹层（2026-12-04，本地）
+## B4.12 发帖/回复确认弹层（2026-12-04，已上线）
 
 - **提交前确认**：表单的「提交」改成打开确认层；确认层里才出现 Turnstile，点「确认提交」后才真正 submit。发帖和回复共用同一个表单组件。
 - **Turnstile 懒渲染**：slot 不再用 `cf-turnstile` 自动渲染，改由 `compose.js` 在弹层打开时调用 `turnstile.render()`；token 仍在原 form 内提交。
 - **交互**：Esc、点遮罩、返回修改都会关闭；打开前先 `reportValidity()`。确认层没有引入新的内联脚本，仍是 `compose.js` 这一份自有 JS，并带 `?v=` 版本。
 - **回归**：`check:media` **79 / 0**（新增确认层/Turnstile 位置 3 条）、`check:local` 102 / 0、`check:security` 57 / 0、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:thread` 36 / 0；`check:lexicon` 61 未重跑。合计 **769**；`tsc` 干净。
 - **浏览器实测**：无头 Edge 点提交后弹层出现，Turnstile 测试 widget 渲染并生成 token；截图：[确认弹层](docs/assets/m-b4-12-confirm-866.png)。
-- **待推**：B4.10/B4.11/B4.12 都在本地，生产仍是 B4.9。
+- **状态**：已合并/已部署（随 B4.16 Pages `1994c83e`）。
 
-## B4.11 01 只铺内容区，顶底纯黑，页脚贴底（2026-12-04，本地）
+## B4.11 01 只铺内容区，顶底纯黑，页脚贴底（2026-12-04，已上线）
 
 - **去掉的是顶栏斜纹**：删掉 `.top::before` 的 `repeating-linear-gradient`，logo 背后不再有斜杠。
 - **01 回内容区**：恢复 `binaryChars(40000)` 的 `page-binary`，但作为 fixed 底层；`.top`、`.site-notice`、`.foot` 用纯黑背景 + `z-index: 2` 盖住，只有 `main`（`z-index: 1`）透出 01。顶栏、公告条、底栏都是纯黑。
@@ -221,40 +289,40 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **保留 B4.10**：跑马灯仍移除；全站公告仍是论坛状态公告，不复述须知。
 - **回归**：`check:local` 102 / 0、`check:security` 57 / 0；`tsc` 干净；总数沿用 766。
 - **截图**：[首页（01 只在内容区）](docs/assets/m-b4-11-home-866.png)、[页脚贴底](docs/assets/m-b4-11-footer-866.png)。
-- **待推**：B4.10/B4.11 都在本地，生产仍是 B4.9。
+- **状态**：已合并/已部署（随 B4.16 Pages `1994c83e`）。
 
-## B4.10 去流动条与图案，改全站公告（2026-12-04，本地）
+## B4.10 去流动条与图案，改全站公告（2026-12-04，已上线）
 
 - **视觉**：删掉跑马灯和 `page-binary` 01 层；body / 顶栏 / 底栏统一纯黑，不再有图案或渐隐底纹。B4.7 的连续 0/1 侧栏底纹一并移除（`src/binary.ts` 删除）。
 - **全站公告**：不再复述入站须知，改成论坛状态公告：`论坛已上线；静竹轩、武艺、心法、望月台开放发帖，藏经阁为只读精选。转帖请注明出处，标题写清楚。` 规则仍在首次进入的须知弹层和页脚链接里。
 - **缓存**：`ASSET_VERSION` 到 `20261204-b4.10`，CSS/图标 URL 同步换版本。
 - **回归**：`check:local` **102 / 0**（跑马灯断言改为“没有流动条”，公告断言改查新文案）、`check:security` 57 / 0；其余套件沿用 B4.9 的 766 基线；`tsc` 干净。
 - **截图**：[纯黑首页 + 新公告](docs/assets/m-b4-10-home-866.png)、[纯黑页脚](docs/assets/m-b4-10-footer-866.png)。
-- **待推**：本地完成，生产仍是 B4.9。
+- **状态**：已合并/已部署（随 B4.16 Pages `1994c83e`）。
 
-## B4.9 浏览器图标（2026-12-04，本地）
+## B4.9 浏览器图标（2026-12-04，已上线）
 
 - 黑底白框「竹」的 32×32 favicon，SVG 主图标 + PNG 兜底；页面 `<head>` 和静态 404 都声明，URL 带 `ASSET_VERSION`（随 B4.9 到 `20261204-b4.9`），避免图标也被旧缓存钉住。
 - `check:local` **102 / 0**（新增页面声明、SVG、PNG 三条）、`check:security` 57 / 0；合计 **766**。
 - 与 B4.8 缓修复一起推送。
 
-## B4.8 静态资源缓存修正（2026-12-04，本地）
+## B4.8 静态资源缓存修正（2026-12-04，已上线）
 
 - **现象**：B4.7 上线后，新 HTML 带了 `page-binary` / `notice-gate` / `site-notice`，但线上 `bbs.css` 实际是 `Cache-Control: public, max-age=14400`，浏览器/边缘仍拿旧 CSS，于是 01 变成顶部一整行、须知掉到页脚下方。
 - **修正**：CSS 链接加 `?v=ASSET_VERSION`（当前 `20261204-b4.8`），404 静态页同步；以后改 CSS 必须 bump。CSS 文件本身没有变差，只是不再被旧 URL 缓存命中。
 - **断言**：`check:local` **99 / 0**（新增 CSS 版本号 1 条）、`check:security` 57 / 0；合计 763。
 - **上线**：与 B4.9 favicon 一起推送；新页面直接取带版本的 CSS。
 
-## B4.7 底纹按 personal-site 重做（2026-12-04，本地）
+## B4.7 底纹按 personal-site 重做（2026-12-04，已上线）
 
 - **对照仓库**：`../personal-site/src/binary.ts` 用 32 位哈希逐位生成连续 0/1，注释明确写了不能用 `(row*31 + col*17 + row*col) % 3` 这类线性式——会在 `row % 3 === 1` 出现整行纯 0 的带子。样式是 11px / 行高 1.45 / 4.5% 白 / `break-all` / `pre-wrap`。
 - **修正**：B4.6 的 SVG 平铺网格删掉；BBS 新增同源 `src/binary.ts`，每页渲染 `binaryChars(40000)` 的连续流，`position: fixed` 铺满视口，内容层 `z-index: 1`。不再是规则网格，也不再是只在 hero 里的一段。
 - **范围**：公开页有；`/admin` 不铺。静态 404 仍是普通页，没有这层。
 - **回归**：`check:local` 98 / 0、`check:security` 57 / 0；视觉改动，写入/后台套件沿用 B4.6 的 762 总数。
 - **截图**：[首页](docs/assets/m-b4-7-home-866.png)、[页脚](docs/assets/m-b4-7-footer-866.png)。
-- **待上线**：B4.4–B4.7 均在本地；生产仍是 B4.3，0009/0010 未应用。
+- **状态**：已上线（合并进 B4.16；生产 D1 已应用 `0009`/`0010`）。
 
-## B4.6 全站公告 / 板块定位 / 页脚（2026-12-04，本地）
+## B4.6 全站公告 / 板块定位 / 页脚（2026-12-04，已上线）
 
 - **首页**：删掉 hero 下的「黑白终端 · 匿名 · 不存原始 IP」小字；保留标题、题记与两个入口。
 - **全站公告条**：在跑马灯下加一条 `全站公告`：发言前读入站须知、图片/链接/命中词先审、禁广告/人身攻击/侵权；`/admin` 不显示。
@@ -262,28 +330,28 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **页脚**：改成论坛常见结构——`使用须知 · RSS · 回草阁` 链接行、`© 2026 小竹峰 BBS · 个人站点` 与免责声明、`不存原始 IP · 无广告 · 匿名发言 · Powered by Cloudflare Pages`；仍然居中。审核台显示「审核台 · 仅站长使用」。
 - **回归**：`check:local` **98 / 0**（新增全站公告 1 条）、`check:security` 57、`check:injection` 43、`check:write` 135、`check:admin` 131、`check:reports` 125、`check:media` 76（单独跑；串跑时 Node 工具链退出）、`check:thread` 36；`check:lexicon` 61 未重跑。合计 **762**；`tsc` 干净。
 - **截图**：[首页（公告 + 板块定位）](docs/assets/m-b4-6-home-866.png)、[页脚](docs/assets/m-b4-6-footer-866.png)。
-- **待上线**：B4.4/B4.5/B4.6 都在本地；生产仍是 B4.3，0009/0010 未应用。
+- **状态**：已上线（随 B4.16；生产 D1 已应用 `0009`/`0010`）。
 
-## B4.5 楼层、浏览量与编辑（2026-12-04，本地）
+## B4.5 楼层、浏览量与编辑（2026-12-04，已上线）
 
 - **楼主**：帖子头用「楼主」tag 标出；回复里与楼主 `author_hash` 相同的楼层也带白底反色「楼主」，回复项加白色上边框。
 - **层级与引用**：`0010` 给 replies 加 `parent_reply_id`；回复区按父链缩进，最多三档；引用块显示父楼作者 + 140 字纯文本。每楼「回复」链接带 `?reply=<id>#reply-form`，表单写 `parent` 并预览；父楼不在或未过审返回 `e=parent`。
 - **浏览量**：`posts.views` 在每次已过审帖子页 GET 时 +1（不按访客去重）；帖子页和板块列表显示 `N 阅`。
 - **编辑**：新增 `/edit`，只认签名访客 cookie 的 `author_hash`；支持帖子标题/正文和回复正文，图片不变。保存后一律回到 `pending`、写 `edited_at` 和 `mod_log(edit)`，前台标「已编辑」；驳回/删除的内容不可编辑。这是防止用编辑绕过审核的安全默认。
-- **迁移**：`0010_thread_features.sql`；本地链 `0001–0010`。生产仍停在 0008，0009/0010 等部署时补。
+- **迁移**：`0010_thread_features.sql`；生产 `d1_migrations` 已应用 `0010`（字段 `posts.views`/`edited_at`、`replies.edited_at`/`parent_reply_id` 已核对）。
 - **回归**：新增 `check:thread` **36 / 0**；`check:local` 97、`check:security` 57、`check:injection` 43、`check:write` 135、`check:admin` 131、`check:reports` 125、`check:media` 76；`check:lexicon` 61 未重跑。合计 **761**；`tsc` 干净。
 - **截图**：[楼主 / 引用 / 层级 / 浏览数](docs/assets/m-b4-5-thread-866.png)（866×1100）。
 
-## B4.4 界面：全页 01 底纹 + 入站须知弹层（2026-12-04，本地）
+## B4.4 界面：全页 01 底纹 + 入站须知弹层（2026-12-04，已上线）
 
 - **底纹铺满**：去掉只在 hero 里、且向下渐隐的二进制层，改成 body 的 180×160 `01` SVG 平铺背景；全站所有页面共用，不再由首页单独渲染大段二进制文本。
 - **入站须知**：未同意时，`functions/_middleware.ts` 给公开 HTML 注入一个弹层；只留三条短规则（匿名别名与作者删除、禁止内容与先审、频率与免责），图片大小/元数据等细节留在表单提示。零自有 JS，同意是一个 `/notice/accept` 链接，写 30 天 `bbs_notice` cookie 后 303 回原页；`?notice=1` 可从页脚重新打开，`next` 拒绝 `//` 与反斜杠外跳。`/admin` 不注入。
 - **文案收敛**：跑马灯只留题记；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009` 缩成各区定位（B4.6 又把 hero 小字删掉并重做页脚）。
 - **回归**：`check:local` 97 / 0、`check:security` **57 / 0**（新增弹层/确认 cookie/外跳拦截 7 条）、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:media` 76 / 0；`tsc` 干净；`check:lexicon` 61 未重跑。合计 **725**。
 - **截图**：[入站须知](docs/assets/m-b4-4-notice-866.png)、[同意后首页](docs/assets/m-b4-4-home-866.png)（866×900，干净 fixture）。
-- **待上线**：B4.3 已推 `3159c82` 并应用生产 0008；B4.4/B4.5 尚未推，生产还缺 `0009`、`0010`。
+- **状态**：已上线（随 B4.16；生产 D1 已应用 `0009`/`0010`）。
 
-## B4.3 干净主题也自动放行（2026-12-04，本地）
+## B4.3 干净主题也自动放行（2026-12-04，已上线）
 
 - **口径**：`src/write.ts` 的自动放行从「只回帖」扩到「主题 + 回复」。条件仍是：无图片、标题与正文都不含 `http(s)://`、词表零命中。图片、链接、命中词仍 `pending`。
 - **审计**：自动主题写 `approved_at`，同一次 batch 写 `mod_log(action=auto_approve, target_type=post, reason=clean_topic)`；回帖仍是 `clean_reply`。
@@ -299,18 +367,18 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **迁移脚本**：`db:migrate:remote` 改为直接失败的保护命令，生产只走 `d1_migrations` 账本。
 - **回归**：`tsc` 干净；`check:security` 50 / 0；`check:local` 97 / 0。
 - **线上冒烟（2026-12-04）**：`b275e44` 构建 Active；`bbs.luxueqi.cc.cd` 首页/板块 200，发帖表单和正式 Turnstile 出现；缺 token 的提交 303 到 `?e=turnstile` 且不落库；`/admin` 401、登录页 200；`/img/1` 404；CSP 等安全头在。Secrets、Turnstile 和自定义域已生效。
-- **后续**：B4.3 已推并补 `0008`；B4.4 界面改动仍在本地，待推并补 `0009`；测试帖 `#1` 是旧口径下留下的 pending。
+- **后续**：B4.3–B4.16 均已合并/部署，生产迁移已由当时的 7 条追加到 `0001–0010`，线上资源为 `b4.14`。
 
-## B4.1 生产安全审计与部署基线（2026-12-04，本地）
+## B4.1 生产安全审计与部署基线（2026-12-04，已上线）
 
 - **密钥隔离**：`wrangler.json` 不再保存任何密钥；本地只读 `.dev.vars`（模板 `.dev.vars.example`，已 Git 忽略），生产走 Cloudflare Secrets。新增 `BBS_ENV=local|production`，缺失/拼错/未知时发帖、举报、删帖、后台全部关闭，读帖照常。
 - **统一门禁**：新增 `src/config.ts`。生产拒绝本地默认值、占位值、Turnstile `1x/2x/3x` 测试密钥、短密钥和 `ADMIN_KEY === AUTH_SALT`；发帖与后台独立判断，失败只回固定 503，原因只进日志。
 - **身份/后台加固**：生产只信 `CF-Connecting-IP`，XFF 仅本地兜底；畸形 cookie 不再 500；畸形/`null` Origin 与 Referer 返回 403；生产 Cookie 强制 `Secure`；审核图同时要求后台门禁与会话。
 - **媒体**：公开图从 `max-age=300` 改为 `no-store`，删帖/驳回后不再有 HTTP 缓存副本；审核图仍 `no-store`。
-- **文档**：新增 [docs/PRODUCTION-SECURITY.md](docs/PRODUCTION-SECURITY.md)（本地/生产配置、Turnstile、D1/R2、关闭与恢复、密钥轮换、备份恢复、缓存、状态码、上线清单、迁移账本方案）和 [B4.1 审计报告](docs/reports/B4.1-security-audit.md)。
+- **文档**：新增 [docs/PRODUCTION-SECURITY.md](docs/PRODUCTION-SECURITY.md)（本地/生产配置、Turnstile、D1/R2、关闭与恢复、密钥轮换、备份恢复、缓存、状态码、上线清单、迁移账本现状）和 [B4.1 审计报告](docs/reports/B4.1-security-audit.md)。
 - **断言**：新增 `check:security` **50 / 0**；`check:local` 97、`check:injection` 43（新增折叠注入 2 条）、`check:write` 132、`check:admin` 131、`check:reports` 125、`check:media` 76，合计 **715 条**（含未重跑的 `check:lexicon` 61 / 0）；`tsc` 干净。
 - **生产门禁实测（本地 dev 注入变量，不是 Cloudflare 线上）**：`production` + 本地/测试密钥 → 读 200、无表单、`/submit` 503、`/admin` 503、审核图 503；换成合成合法配置 → 表单出现、`/submit` 走到 Turnstile 判负、`/admin` 401、登录 Cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`；轮换伪造 XFF 错口令 6 次仍是第 6 次 429（没有新桶）。
-- **未完成/需人工确认**：Cloudflare 控制台的 Pages 项目、域名、D1/R2 绑定、Secrets、正式 Turnstile 与生产迁移状态无法从仓库证明；迁移账本只给方案，未改生产库、未执行远端迁移。
+- **后续核对**：B4.15 已确认 Pages/域名/绑定/Secrets/正式 Turnstile 与生产迁移 `0001–0010`；管理员真实登录、D1 备份可读性与 Access/WAF 仍未验证。
 
 ## M-B3.12 改名：小竹峰 BBS、静竹轩/望月台/藏经阁、页脚免责（2026-12-04，本地）
 
@@ -466,7 +534,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 - **转义与链接**：`<script>alert(1)</script>`、`<img src=x onerror=alert(1)>`、`![图](…)` 全部变成可见文字；`javascript:` 链接没有生成 href；唯一的 https 链接带 `rel="nofollow ugc noopener"`。
 - **canonical 形状**：带 slug 的帖子 `/post/1` 的 canonical 指向 `/log/log-format`，论坛帖用 `/post/<id>`；sitemap 里两者与之一致。
 - **SQL 字面量不解释 `\n`**：`'一行\n两行'` 会把反斜杠 n 真存进库。演示数据要多行，就得在引号里直接换行。
-- **`/log` 迁移现状**：`node scripts/import-logs.mjs` 的真实输出是「扫描 1 个文件 → 导入 0 篇 → 跳过 `2026-12-03-log-format.md`：status=draft」。**作品集现在没有已发布文章可搬**，所以 `0004_import_logs.sql` 不提交；M-B4 前那篇若还是 draft，`/log/*` 的 301 只能先指向板块页。
+- **`/log` 迁移现状**：`node scripts/import-logs.mjs` 的真实输出是「扫描 1 个文件 → 导入 0 篇 → 跳过 `2026-12-03-log-format.md`：status=draft」。**作品集现在没有已发布文章可搬**，所以导入产物 `migrations-local/0004_import_logs.sql` 不入库；它也不能放回 `migrations/`，否则 Wrangler 会把它当成待应用迁移。M-B4 前那篇若还是 draft，`/log/*` 的 301 只能先指向板块页。
 - **实拍**：无头 Edge 158.0.4370.45 + CDP，`document.fonts.status = loaded`，1280×900 与 390×844 两档共 6 张，落在 `docs/assets/m-b1-*.png`。390 档没有横向溢出，代码块自己横滚。
 
 ## 注入面实测（2026-12-04，本地）
@@ -493,6 +561,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 
 ## 里程碑
 
+> 表中 M-B0–M-B3.11 的「未推」是当时记录；这些代码现已全部合并进 `main 7282cb7` 并由 B4.16 生产部署。B4.4–B4.16 的当前状态以上方生产状态和对应小节为准。
+
 | 步 | 内容 | 状态 |
 | --- | --- | --- |
 | M-B0 | 脚手架、本地 Functions + D1 跑通写入→读回、官方额度核实 | 完成（本地，未推） |
@@ -509,11 +579,11 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | M-B3.11 | 板块调整：技术→武艺、新开心法、顶部导航只留回草阁 | 完成（本地，未推）。总 663；check:local 97；三张 866 截图 |
 | M-B3.12 | 改名小竹峰 BBS；茶馆→静竹轩、日志→望月台、归档区→藏经阁；页脚免责居中重写 | 完成（本地，已推 c9b3a20）。总 663；四张 866 截图 |
 | B4.1 | 生产安全审计：密钥隔离、BBS_ENV 门禁、后台/身份加固、图片 no-store、专项测试与运维文档 | 完成（已推 afe5712）。总 715；security 50 |
-| B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
-| B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 完成（已推 3159c82，生产 0008 已应用）。总 718；write 135 |
-| B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 本地完成，未推。总 725；security 57 |
-| B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 本地完成，未推。总 761；thread 36 |
-| B4.6 | 全站公告、板块定位/公告重写、去 hero 小字、论坛式页脚 | 完成（B4.7 上线时一起推）。总 762；local 98 |
+| B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移（现为 `0001–0010`）、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
+| B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 完成（已推 3159c82；0008 已应用，现账本到 0010）。总 718；write 135 |
+| B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 已上线（随 B4.16）；0009 已应用。总 725；security 57 |
+| B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 已上线（随 B4.16）；0010 已应用。总 761；thread 36 |
+| B4.6 | 全站公告、板块定位/公告重写、去 hero 小字、论坛式页脚 | 已上线（随 B4.7/B4.16）。总 762；local 98 |
 | B4.7 | 底纹改回 personal-site 的连续哈希 0/1 流 | 完成（e07816b 已上线）。本地验证 98/57 |
 | B4.8 | 静态 CSS 加版本号，避免新 HTML 配旧缓存 | 完成（B4.9 一起推）。local 99；总 763 |
 | B4.9 | 32×32「竹」favicon（SVG+PNG）与图标版本号 | 完成（已推 72b7cc3）。local 102；总 766 |
@@ -522,9 +592,18 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.12 | 发帖/回复确认弹层，Turnstile 移入并懒渲染 | 完成（B4.13 一起推）。media 79；总 769 |
 | B4.13 | 五个板块线框小图标（列表 + 板块页） | 完成（165685c，canonical 已提升）。local 104；总 771 |
 | B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 完成（4c9d12d 已上线）。local 104；总 771 |
-| B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 完成（B4.16 一起推）。admin 139；总 779 |
-| B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 本地完成，未推。admin 153；总 793 |
-| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
+| B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 已上线（随 B4.16）。admin 139；总 779 |
+| B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 已上线（main 7282cb7 / Pages 1994c83e）。admin 153；总 793 |
+| B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 已推 `b5-admin-identity`，未合并 main。`0011` 仅本地；admin 158 |
+| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 82（B5.6 后） |
+| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 已推分支，未合并。`0012` 仅本地；identity 65 |
+| B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 已推分支，未合并。admin 169 |
+| B5.5 | 后台导航整理与日志页 | 已推分支，未合并 |
+| B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 82 |
+| B5.7 | 个性化公开页 `private, no-store` + `Vary: Cookie` | 已推分支并进入 PR #1；未合并。 |
+| B5.8 | 站长/访客作者/匿名三类缓存响应头专项 | 已推分支并进入 PR #1；未合并。identity 65 |
+| B5.9 | 待审回复父帖边界、审核删帖软删回复、无变更不记成功日志 | 已推分支并进入 PR #1；未合并。admin 196 |
+| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。
 

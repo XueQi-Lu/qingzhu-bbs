@@ -12,25 +12,22 @@
  *   5. 零自有 JS：CSP 是 default-src 'none'，这里所有交互都是普通表单与链接。
  */
 import type { Env } from './env';
-import { adminEnabled, isProduction, secureCookies } from './config';
+import { adminEnabled, isProduction } from './config';
 import type { Flags } from './lexicon';
 import { locate, parseFlags } from './lexicon';
 import { adminHtml, esc, page, redirect, stripC0 } from './render';
 import { fmt } from './pages';
+import { clientIp, constantTimeEqual, ipHash, sameOrigin, sha256Hex } from './security';
 import {
-  ADMIN_COOKIE,
-  adminCookie,
-  adminCookieClear,
-  ownerCookie,
-  ownerCookieClear,
-  clientIp,
-  constantTimeEqual,
-  hmacHex,
-  ipHash,
-  readCookie,
-  sameOrigin,
-  sha256Hex,
-} from './security';
+  getAdminSession,
+  newAdminSession,
+  adminCookieFor,
+  adminCookieClearFor,
+  ownerCookieClearFor,
+  revokeAdminSession,
+  ADMIN_ACTOR_NAME,
+  type AdminSession,
+} from './admin-session';
 import {
   approvedRecent,
   loginFailures,
@@ -56,8 +53,8 @@ import {
   type ReportAction,
 } from './moderation';
 import { reasonLabel, targetHref } from './reports';
+import { adminNav } from './admin-nav';
 
-const SESSION_TTL_SECONDS = 8 * 3600;
 /** 口令只有管理员知道，猜中的概率≈0，所以限流是为了挡住「脚本一直撞」而不是「撞对」。 */
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_MAX_FAILS = 5;
@@ -78,24 +75,6 @@ function closed(reason: string): Response {
     }),
     503,
   );
-}
-
-async function signSession(secret: string, expSeconds: number): Promise<string> {
-  return `${expSeconds}.${await hmacHex(secret, `admin|${expSeconds}`)}`;
-}
-
-export async function adminSession(env: Env, request: Request): Promise<boolean> {
-  const secret = env.ADMIN_KEY;
-  if (!secret) return false;
-  const raw = readCookie(request.headers.get('Cookie'), ADMIN_COOKIE);
-  if (!raw) return false;
-  const at = raw.lastIndexOf('.');
-  if (at <= 0) return false;
-  const exp = raw.slice(0, at);
-  const mac = raw.slice(at + 1);
-  if (!/^\d{1,20}$/.test(exp) || !/^[0-9a-f]{64}$/.test(mac)) return false;
-  if (Number(exp) * 1000 <= Date.now()) return false;
-  return constantTimeEqual(mac, await hmacHex(secret, `admin|${exp}`));
 }
 
 /** 表单值只回显到 URL 的固定片段里（我们自己的枚举），用户可控文本一律不进 HTML。 */
@@ -178,34 +157,43 @@ export async function handleLogin(env: Env, request: Request): Promise<Response>
   const want = await sha256Hex(env.ADMIN_KEY as string);
   const got = await sha256Hex(form.get('key') ?? '');
   if (!constantTimeEqual(want, got)) {
-    await noteLoginSafe(env, 'login_fail', ipH);
+    await noteLoginSafe(env, 'login_fail', ipH, new Date().toISOString(), '');
     return loginPage(env, 401, 'bad');
   }
 
-  const secure = secureCookies(env, request);
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  await noteLoginSafe(env, 'login', ipH);
-  const signedOwner = `${exp}.${await hmacHex(env.ADMIN_KEY as string, `owner|${exp}`)}`;
+  const now = new Date();
+  const session = await newAdminSession(env.BBS_DB, ipH, now);
+  await noteLoginSafe(env, 'login', ipH, now.toISOString(), ADMIN_ACTOR_NAME);
   const response = redirect('/admin');
-  response.headers.append('Set-Cookie', adminCookie(await signSession(env.ADMIN_KEY as string, exp), secure, SESSION_TTL_SECONDS));
-  response.headers.append('Set-Cookie', ownerCookie(signedOwner, secure, SESSION_TTL_SECONDS));
+  response.headers.append('Set-Cookie', await adminCookieFor(env, request, session));
+  // 登录后默认匿名：清掉可能残留的旧站长公开身份，必须到审核台手动开启。
+  response.headers.append('Set-Cookie', ownerCookieClearFor(env, request));
   return response;
 }
 
 /** 记日志失败不该把登录流程整体打断（口令已经验过了），所以这里吞掉异常，只在服务端留话。 */
-async function noteLoginSafe(env: Env, action: 'login' | 'login_fail', ipH: string): Promise<void> {
+async function noteLoginSafe(
+  env: Env,
+  action: 'login' | 'logout' | 'login_fail',
+  ipH: string,
+  nowIso: string,
+  actorName: string,
+): Promise<void> {
   try {
-    await noteLogin(env.BBS_DB, action, ipH, new Date().toISOString());
+    await noteLogin(env.BBS_DB, action, ipH, nowIso, actorName);
   } catch (err) {
     console.warn(`mod_log 写入失败: ${String(err)}`);
   }
 }
 
-export async function handleLogout(env: Env, request: Request): Promise<Response> {
-  const secure = secureCookies(env, request);
+export async function handleLogout(env: Env, request: Request, session: AdminSession): Promise<Response> {
+  const nowIso = new Date().toISOString();
+  await revokeAdminSession(env.BBS_DB, session.id, nowIso);
+  const ipH = await ipHash(env.AUTH_SALT as string, clientIp(request, isProduction(env)), nowIso.slice(0, 10));
+  await noteLoginSafe(env, 'logout', ipH, nowIso, ADMIN_ACTOR_NAME);
   const response = redirect('/');
-  response.headers.append('Set-Cookie', adminCookieClear(secure));
-  response.headers.append('Set-Cookie', ownerCookieClear(secure));
+  response.headers.append('Set-Cookie', adminCookieClearFor(env, request));
+  response.headers.append('Set-Cookie', ownerCookieClearFor(env, request));
   return response;
 }
 
@@ -285,6 +273,8 @@ const DONE_LABEL: Record<string, string> = {
   delete_target: '删除并结案',
   notice: '保存公告',
   post_flag: '更新标记',
+  identity_on: '开启站长身份',
+  identity_off: '关闭站长身份',
 };
 const RECENT_LABEL: Record<string, string> = {
   approve: '通过',
@@ -293,6 +283,19 @@ const RECENT_LABEL: Record<string, string> = {
   auto_approve: '自动放行',
   report_handle: '已处理',
   report_dismiss: '已忽略',
+  edit: '编辑',
+  owner_edit: '站长内容编辑',
+  owner_delete: '站长内容删除',
+  owner_publish: '站长发布',
+  owner_reply: '站长回复',
+  pin: '置顶',
+  unpin: '取消置顶',
+  feature: '加精',
+  unfeature: '取消精华',
+  identity_enable: '开启站长身份',
+  identity_disable: '关闭站长身份',
+  login: '登录',
+  logout: '退出',
 };
 const TARGET_STATUS: Record<string, string> = {
   approved: '已过审',
@@ -405,10 +408,26 @@ function pagerHtml(f: QueueFilters, pageNow: number, pages: number): string {
   return `<p class="pager">${links.join(' ')}</p>`;
 }
 
+function identityHtml(session: AdminSession): string {
+  const on = session.ownerMode;
+  return `<section id="identity" class="identity-box">
+<h2>公开身份</h2>
+<p>公开身份：<b>${on ? '站长模式' : '匿名模式'}</b></p>
+<p class="dim small">${on
+    ? `公开页会以 ${esc(ADMIN_ACTOR_NAME)} [站长] 署名，直接发布；后台权限不变。`
+    : '公开页仍按普通匿名访客显示；后台权限不受影响。'}</p>
+<form method="post" action="/admin/identity" class="actbar">
+<input type="hidden" name="on" value="${on ? 0 : 1}">
+<p><button class="btn" type="submit">${on ? '关闭站长身份' : '开启站长身份'}</button></p>
+</form>
+</section>`;
+}
+
 export async function handleQueue(env: Env, request: Request): Promise<Response> {
   const gate = adminEnabled(env);
   if (!gate.open) return closed(gate.reason);
-  if (!(await adminSession(env, request))) return unauthorized();
+  const session = await getAdminSession(env, request);
+  if (!session) return unauthorized();
 
   const url = new URL(request.url);
   const filters = readFilters(url.searchParams);
@@ -427,8 +446,10 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
   const boardNames = new Map(stats.boards.map((bd) => [bd.id, bd.name]));
 
   const body = `<h1>待审队列</h1>
-<p class="actbar"><a class="btn" href="/admin/write">写文章（望月台）</a></p>
+${adminNav('queue')}
+<p class="actbar"><a class="btn" href="/admin/write">写文章</a></p>
 ${done}
+${identityHtml(session)}
 <p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
 ${filtersHtml(filters, stats)}
 <p class="dim small">排序：命中等级从重到轻，同级按提交时间从早到晚。本页不分页渲染 Markdown，看到的是原文。</p>
@@ -441,7 +462,7 @@ ${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p c
 ${noticeForms(stats.boards)}
 ${approvedHtml(approved, boardNames)}
 <h2>最近处理</h2>
-${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
+${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}${a.actor_name ? ` · ${esc(a.actor_name)}` : ''}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
 <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
 <p><a href="/">← 回主板</a></p>`;
 
@@ -451,7 +472,8 @@ ${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span c
 export async function handleAction(env: Env, request: Request): Promise<Response> {
   const gate = adminEnabled(env);
   if (!gate.open) return closed(gate.reason);
-  if (!(await adminSession(env, request))) return unauthorized();
+  const session = await getAdminSession(env, request);
+  if (!session) return unauthorized();
   if (!sameOrigin(request)) return adminHtml(page({ title: '403', path: '/admin', noindex: true, body: '<h1>403</h1><p class="dim">这个动作不是从本站发起的。</p>' }), 403);
 
   const form = await readForm(request);
@@ -471,7 +493,7 @@ export async function handleAction(env: Env, request: Request): Promise<Response
     if (!BOARD.test(board) || [...text].length > NOTICE_MAX) {
       return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
     }
-    await setBoardNotice(env.BBS_DB, board, text, nowIso, ipH);
+    await setBoardNotice(env.BBS_DB, board, text, nowIso, ipH, ADMIN_ACTOR_NAME);
     return redirect(`/admin${buildQuery(filters, { done: 'notice', id: board })}`);
   }
 
@@ -479,20 +501,20 @@ export async function handleAction(env: Env, request: Request): Promise<Response
     const rawId = form?.get('id') ?? '';
     const match = /^(pinned|featured):(0|1)$/.exec(form?.get('flag') ?? '');
     if (!ID.test(rawId) || !match) return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
-    await setPostFlag(env.BBS_DB, Number(rawId), match[1] as 'pinned' | 'featured', match[2] === '1', nowIso, ipH);
+    await setPostFlag(env.BBS_DB, Number(rawId), match[1] as 'pinned' | 'featured', match[2] === '1', nowIso, ipH, ADMIN_ACTOR_NAME);
     return redirect(`/admin${buildQuery(filters, { done: 'post_flag', id: rawId })}`);
   }
 
   if (REPORT_ACTIONS.includes(action as ReportAction)) {
     if (!ID.test(id)) return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
-    await resolveReport(env.BBS_DB, Number(id), action as ReportAction, nowIso, ipH);
+    await resolveReport(env.BBS_DB, Number(id), action as ReportAction, nowIso, ipH, ADMIN_ACTOR_NAME);
     return redirect(`/admin${buildQuery(filters, { done: action, id })}`);
   }
 
   if (!MOD_ACTIONS.includes(action as ModAction) || (kind !== 'post' && kind !== 'reply') || !ID.test(id)) {
     return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
   }
-  await moderate(env.BBS_DB, kind, Number(id), action as ModAction, nowIso, ipH);
+  await moderate(env.BBS_DB, kind, Number(id), action as ModAction, nowIso, ipH, ADMIN_ACTOR_NAME);
   return redirect(`/admin${buildQuery(filters, { done: action, id })}`);
 }
 

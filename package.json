@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler pages dev --persist-to .wrangler/state --port 8787",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "wrangler d1 execute bbs --local --file=./migrations/0001_init.sql && wrangler d1 execute bbs --local --file=./migrations/0002_boards.sql && wrangler d1 execute bbs --local --file=./migrations/0003_flags.sql && wrangler d1 execute bbs --local --file=./migrations/0004_reports.sql && wrangler d1 execute bbs --local --file=./migrations/0005_attachments.sql && wrangler d1 execute bbs --local --file=./migrations/0006_board_notice_flags.sql && wrangler d1 execute bbs --local --file=./migrations/0007_boards_rebrand.sql && wrangler d1 execute bbs --local --file=./migrations/0008_auto_topic_notice.sql && wrangler d1 execute bbs --local --file=./migrations/0009_short_board_notices.sql && wrangler d1 execute bbs --local --file=./migrations/0010_thread_features.sql",
+    "db:migrate:local": "wrangler d1 execute bbs --local --file=./migrations/0001_init.sql && wrangler d1 execute bbs --local --file=./migrations/0002_boards.sql && wrangler d1 execute bbs --local --file=./migrations/0003_flags.sql && wrangler d1 execute bbs --local --file=./migrations/0004_reports.sql && wrangler d1 execute bbs --local --file=./migrations/0005_attachments.sql && wrangler d1 execute bbs --local --file=./migrations/0006_board_notice_flags.sql && wrangler d1 execute bbs --local --file=./migrations/0007_boards_rebrand.sql && wrangler d1 execute bbs --local --file=./migrations/0008_auto_topic_notice.sql && wrangler d1 execute bbs --local --file=./migrations/0009_short_board_notices.sql && wrangler d1 execute bbs --local --file=./migrations/0010_thread_features.sql && wrangler d1 execute bbs --local --file=./migrations/0011_admin_identity.sql && wrangler d1 execute bbs --local --file=./migrations/0012_admin_sessions.sql",
     "db:migrate:remote": "node -e \"console.error('生产迁移走账本流程，见 docs/PRODUCTION-SECURITY.md；不要直接执行本命令'); process.exit(1)\"",
     "db:reset:local": "rm -rf .wrangler && npm run db:migrate:local",
     "db:fixture:local": "wrangler d1 execute bbs --local --file=./scripts/fixtures-readonly.sql",
@@ -17,6 +17,8 @@
     "check:injection": "node scripts/check-injection.mjs",
     "check:write": "node scripts/check-write.mjs",
     "check:admin": "node scripts/check-admin.mjs",
+    "check:admin-content": "node scripts/check-admin-content.mjs",
+    "check:admin-identity": "node scripts/check-admin-identity.mjs",
     "check:reports": "node scripts/check-reports.mjs",
     "check:media": "node scripts/check-media.mjs",
     "check:security": "node scripts/check-security.mjs",

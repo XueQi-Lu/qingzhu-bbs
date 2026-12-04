@@ -2,7 +2,7 @@ import type { Ctx } from '../../src/env';
 import { boardHtml } from '../../src/pages';
 import { getBoard, listThreads } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
-import { buildWriteCtx } from '../../src/write';
+import { buildWriteCtx, personalizationHeaders } from '../../src/write';
 
 const BOARD = /^[a-z0-9_-]{1,24}$/;
 
@@ -17,12 +17,15 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const url = new URL(request.url);
   const sort = url.searchParams.get('sort') === 'hot' ? 'hot' : 'new';
   const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'), sort);
+  const write = await buildWriteCtx(env, request);
   return html(
     page({
       title: `${board.name} · 小竹峰 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
-      body: boardHtml(board, data, await buildWriteCtx(env, request), sort),
+      body: boardHtml(board, data, write, sort),
     }),
+    200,
+    personalizationHeaders(write),
   );
 };
