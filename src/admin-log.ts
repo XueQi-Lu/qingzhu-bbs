@@ -49,7 +49,7 @@ export async function handleAdminLog(env: Env, request: Request): Promise<Respon
   const items = rows.results.map((r) => {
     const action = String(r.action ?? '');
     const label = ACTION_LABEL[action] ?? action;
-    const target = r.target_type === 'session' ? '会话' : r.target_type === 'board' ? '板块' : r.target_type === 'report' ? '举报' : r.target_type === 'reply' ? '回复' : '主题';
+    const target = r.target_type === 'session' ? '会话' : r.target_type === 'board' ? '板块' : r.target_type === 'site' ? '全站公告' : r.target_type === 'report' ? '举报' : r.target_type === 'reply' ? '回复' : '主题';
     return `<li class="row">
   <span class="t">${esc(label)} ${esc(target)} #${esc(r.target_id ?? 0)}${r.reason ? ` <span class="dim small">（${esc(r.reason)}）</span>` : ''}</span>
   <span class="meta">${r.actor_name ? `${esc(r.actor_name)} · ` : ''}${esc(r.actor ?? '')} · <time datetime="${esc(r.created_at ?? '')}">${esc(fmt(String(r.created_at ?? '')))}</time>${r.ip_hash ? ` · <code>${esc(String(r.ip_hash).slice(0, 16))}…</code>` : ''}</span>
