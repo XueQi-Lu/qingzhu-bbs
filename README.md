@@ -172,12 +172,18 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.9 浏览器图标（2026-12-04，本地）
+
+- 黑底白框「竹」的 32×32 favicon，SVG 主图标 + PNG 兜底；页面 `<head>` 和静态 404 都声明，URL 带 `ASSET_VERSION`（随 B4.9 到 `20261204-b4.9`），避免图标也被旧缓存钉住。
+- `check:local` **102 / 0**（新增页面声明、SVG、PNG 三条）、`check:security` 57 / 0；合计 **766**。
+- 与 B4.8 缓修复一起推送。
+
 ## B4.8 静态资源缓存修正（2026-12-04，本地）
 
 - **现象**：B4.7 上线后，新 HTML 带了 `page-binary` / `notice-gate` / `site-notice`，但线上 `bbs.css` 实际是 `Cache-Control: public, max-age=14400`，浏览器/边缘仍拿旧 CSS，于是 01 变成顶部一整行、须知掉到页脚下方。
 - **修正**：CSS 链接加 `?v=ASSET_VERSION`（当前 `20261204-b4.8`），404 静态页同步；以后改 CSS 必须 bump。CSS 文件本身没有变差，只是不再被旧 URL 缓存命中。
 - **断言**：`check:local` **99 / 0**（新增 CSS 版本号 1 条）、`check:security` 57 / 0；合计 763。
-- **待推**：本地修复尚未推送；推之前用户页可先强制刷新，推之后新页面会直接取带版本的 CSS。
+- **上线**：与 B4.9 favicon 一起推送；新页面直接取带版本的 CSS。
 
 ## B4.7 底纹按 personal-site 重做（2026-12-04，本地）
 
@@ -449,7 +455,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 本地完成，未推。总 761；thread 36 |
 | B4.6 | 全站公告、板块定位/公告重写、去 hero 小字、论坛式页脚 | 完成（B4.7 上线时一起推）。总 762；local 98 |
 | B4.7 | 底纹改回 personal-site 的连续哈希 0/1 流 | 完成（e07816b 已上线）。本地验证 98/57 |
-| B4.8 | 静态 CSS 加版本号，避免新 HTML 配旧缓存 | 本地完成，未推。local 99；总 763 |
+| B4.8 | 静态 CSS 加版本号，避免新 HTML 配旧缓存 | 完成（B4.9 一起推）。local 99；总 763 |
+| B4.9 | 32×32「竹」favicon（SVG+PNG）与图标版本号 | 完成（本轮推）。local 102；总 766 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。
