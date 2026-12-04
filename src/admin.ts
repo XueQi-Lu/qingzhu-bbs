@@ -442,10 +442,12 @@ ${done}
     <h2 id="reports">待处理举报（${stats.openReports}）</h2>
     <p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
     ${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
+  </div>
+  <section class="admin-col admin-recent">
     <h2>最近处理</h2>
     ${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}${a.actor_name ? ` · ${esc(a.actor_name)}` : ''}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
     <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
-  </div>
+  </section>
   <aside class="admin-side">
     ${approvedHtml(approved, boardNames)}
   </aside>
