@@ -1269,3 +1269,47 @@ mark {
   .notice-gate { padding: 0.6rem; }
   .notice-card { max-height: calc(100vh - 1.2rem); }
 }
+
+/* B4.5：楼主 / 回复层级 / 引用 / 编辑入口 */
+.tag.op {
+  background: var(--paper);
+  color: var(--void);
+  border-color: var(--paper);
+}
+.reply-item.is-op {
+  border-top-color: var(--paper);
+}
+.reply-item.is-op > .head {
+  color: var(--paper);
+}
+.reply-item.depth-1,
+.reply-item.depth-2,
+.reply-item.depth-3 {
+  margin-left: calc(var(--depth) * 1.1rem);
+  border-left: 2px solid var(--line);
+  padding-left: 0.8rem;
+}
+.reply-quote {
+  margin: 0.35rem 0 0.55rem;
+  padding: 0.4rem 0.7rem;
+  border-left: 2px solid rgb(255 255 255 / 0.4);
+  background: rgb(255 255 255 / 0.035);
+  color: var(--dim);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.reply-quote a { color: var(--paper); }
+.form-quote { margin-top: 0; }
+.owner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0.3rem 0;
+}
+.owner-actions .del { margin: 0; }
+@media (max-width: 640px) {
+  .reply-item.depth-1,
+  .reply-item.depth-2,
+  .reply-item.depth-3 { margin-left: calc(var(--depth) * 0.7rem); padding-left: 0.55rem; }
+}

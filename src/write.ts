@@ -137,6 +137,7 @@ interface Counters {
   visitor_day: number;
   ip_last: string;
   visitor_last: string;
+  parent_ok: number;
 }
 
 const COUNTER_SQL = `SELECT
@@ -158,7 +159,8 @@ const COUNTER_SQL = `SELECT
   COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE ip_hash = ?3
                                          UNION ALL SELECT created_at FROM replies WHERE ip_hash = ?3)), '') AS ip_last,
   COALESCE((SELECT MAX(created_at) FROM (SELECT created_at FROM posts   WHERE author_hash = ?5
-                                         UNION ALL SELECT created_at FROM replies WHERE author_hash = ?5)), '') AS visitor_last`;
+                                         UNION ALL SELECT created_at FROM replies WHERE author_hash = ?5)), '') AS visitor_last,
+  (SELECT COUNT(*) FROM replies WHERE id = ?7 AND post_id = ?2 AND status = 'approved') AS parent_ok`;
 
 /**
  * POST /submit 的全部逻辑。返回 Response，路由只负责转交。
@@ -201,6 +203,8 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
   const intent = form.get('intent');
   const boardId = form.get('board') ?? '';
   const targetId = form.get('post') ?? '';
+  const parentRaw = form.get('parent') ?? '';
+  const parentId = intent === 'reply' && ID.test(parentRaw) ? Number(parentRaw) : 0;
   const back =
     intent === 'reply' && ID.test(targetId)
       ? `/post/${targetId}`
@@ -254,6 +258,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
       new Date(Date.now() - 3600_000).toISOString(),
       aHash,
       `${day}T00:00:00.000Z`,
+      parentId,
     )
     .first<Record<string, unknown>>();
   const c = (row ?? {}) as unknown as Counters;
@@ -265,6 +270,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
     // 待审/被拒/已删的帖子在前台本来就不存在，所以一律 404，不给「还没过审」这种提示。
     if (c.target_status !== 'approved') return notFoundSubmit();
     if (!c.target_board_open) return redirect(`${back}?e=locked`);
+    if (parentId && !c.parent_ok) return redirect(`${back}?e=parent`);
   }
 
   // 取两个来源里更新的那条：IP 桶和访客桶谁先卡住算谁。created_at 定长 ISO，字典序即时间序。
@@ -313,8 +319,8 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
 
   const postSql = `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
                    VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
-  const replySql = `INSERT INTO replies (post_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`;
+  const replySql = `INSERT INTO replies (post_id, parent_reply_id, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, flags, flag_level)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
   const attachSql = `INSERT INTO attachments (target_type, target_id, r2_key, mime, bytes, created_at)
                      VALUES (?1, last_insert_rowid(), ?2, ?3, ?4, ?5)`;
 
@@ -343,7 +349,7 @@ export async function handleSubmit(env: Env, request: Request): Promise<Response
       const stmts = [
         env.BBS_DB
           .prepare(replySql)
-          .bind(Number(targetId), body, shownNick, aHash, ipH, null, status, nowIso, approvedAt, flags, flagLevel),
+          .bind(Number(targetId), parentId || null, body, shownNick, aHash, ipH, null, status, nowIso, approvedAt, flags, flagLevel),
       ];
       if (stored) {
         stmts.push(env.BBS_DB.prepare(attachSql).bind('reply', stored.key, stored.mime, stored.bytes, nowIso));

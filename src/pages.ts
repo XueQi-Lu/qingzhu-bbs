@@ -1,4 +1,4 @@
-import type { Board, Thread, ThreadDetail, ThreadPage, ThreadSort } from './queries';
+import type { Board, Message, Thread, ThreadDetail, ThreadPage, ThreadSort } from './queries';
 import { threadUrl } from './queries';
 import { esc } from './render';
 import { renderMarkdown } from './markdown';
@@ -49,7 +49,7 @@ function threadRow(t: Thread, index: number): string {
   return `<li class="row${t.pinned ? ' pin' : ''}">
   <span class="row-idx">${String(index + 1).padStart(2, '0')}</span>
   <a class="t" href="${href}">${flagsHtml(t.pinned, t.featured)}${esc(t.title)}</a>
-  <span class="row-tags"><span class="tag">${t.reply_count} 回</span></span>
+  <span class="row-tags"><span class="tag">${t.reply_count} 回</span><span class="tag">${t.views} 阅</span></span>
   <span class="meta"><span class="num">#${t.id}</span> · ${esc(t.author_name)} · ${esc(fmt(t.created_at))}</span>
 </li>`;
 }
@@ -104,6 +104,8 @@ const NOTICES: Record<string, string> = {
   long: '超长度了：标题 120 字、正文 20000 字以内。',
   rate: '同一来源发言太频繁，稍后再来。',
   queue: '你在待审队列里的内容已经够多，等放行后再发。',
+  parent: '要引用的回复不在了，重新选一条。',
+  edited: '已保存；重新审核放行后才会显示。',
   locked: '这个板块只读，不接受新内容。',
 };
 
@@ -177,6 +179,10 @@ function writeFormHtml(
     locked: boolean;
     summary: string;
     submit: string;
+    parentId?: number;
+    quote?: string;
+    quoteAuthor?: string;
+    cancelHref?: string;
   },
 ): string {
   if (!write.open) return '<p class="closed">发言入口暂未开放：服务端还没配好验证密钥。</p>';
@@ -186,6 +192,7 @@ function writeFormHtml(
     `<input type="hidden" name="intent" value="${esc(form.intent)}">`,
     `<input type="hidden" name="board" value="${esc(form.boardId)}">`,
     form.postId ? `<input type="hidden" name="post" value="${form.postId}">` : '',
+    form.parentId ? `<input type="hidden" name="parent" value="${form.parentId}">` : '',
     `<input type="hidden" name="_t" value="${write.ts}">`,
   ].join('');
   const widget = write.sitekey
@@ -198,10 +205,11 @@ function writeFormHtml(
 <p class="dim small">JPEG/PNG/WebP/GIF，单张 ≤ 2 MB；JPEG/PNG 的 EXIF/GPS 会在服务端剥掉，WebP/GIF 原样存储。</p>`
     : '<p class="dim small">图片上传暂未开放（缺少 R2 绑定）。</p>';
 
-  return `<details class="write">
+  return `<details class="write"${form.intent === 'reply' ? ' id="reply-form"' : ''}>
 <summary><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(form.summary)}</span></summary>
 <form method="post" action="/submit" enctype="multipart/form-data" class="wform">
 ${hidden}
+${form.parentId && form.quote ? `<blockquote class="reply-quote form-quote"><b>回复 #${form.parentId}${form.quoteAuthor ? ` ${esc(form.quoteAuthor)}` : ''}</b>：${esc(form.quote)}</blockquote>${form.cancelHref ? `<p class="dim small"><a href="${esc(form.cancelHref)}">取消引用</a></p>` : ''}` : ''}
 <span class="hp" aria-hidden="true"><label>请勿填写此项<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></span>
 ${form.intent === 'post' ? '<label>标题<input type="text" name="title" maxlength="120" placeholder="一句话说清楚" required></label>' : ''}
 ${toolbarHtml()}
@@ -279,24 +287,54 @@ function pagerHtml(boardId: string, pageNow: number, pages: number, sort: Thread
 export interface ThreadViewInput {
   thread: ThreadDetail;
   board?: Board | undefined;
+  replyTo?: Message | null;
 }
 
-export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx): string {
+const quoteExcerpt = (body: string): string => {
+  const one = body.replace(/\s+/g, ' ').trim();
+  const chars = [...one];
+  return chars.length > 140 ? `${chars.slice(0, 140).join('')}…` : one;
+};
+
+export function threadHtml({ thread, board, replyTo = null }: ThreadViewInput, write: WriteCtx): string {
   const main = renderMarkdown(thread.body_md);
   const postOwner = canDelete(thread.author_hash, write.viewerHash);
-  const replies = thread.replies.map(
-    (r, i) => {
-      const body = renderMarkdown(r.body_md);
-      const owner = canDelete(r.author_hash, write.viewerHash);
-      const report = owner ? '' : ` · ${reportLink('reply', r.id)}`;
-      return `<li class="reply-item">
-  <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)} · ${esc(fmt(r.created_at))}${report}</div>
-  ${owner ? deleteForm('reply', r.id, '删除这楼') : ''}
+  const selfPath = threadUrl(thread);
+  const byId = new Map(thread.replies.map((r) => [r.id, r]));
+  const depthOf = (r: Message): number => {
+    let depth = 0;
+    let cur: Message | undefined = r;
+    const seen = new Set<number>();
+    while (cur?.parent_reply_id && depth < 3) {
+      if (seen.has(cur.id)) break;
+      seen.add(cur.id);
+      const parent = byId.get(cur.parent_reply_id);
+      if (!parent) break;
+      cur = parent;
+      depth += 1;
+    }
+    return depth;
+  };
+  const replies = thread.replies.map((r, i) => {
+    const body = renderMarkdown(r.body_md);
+    const owner = canDelete(r.author_hash, write.viewerHash);
+    const isOp = thread.author_hash !== '' && r.author_hash === thread.author_hash;
+    const parent = r.parent_reply_id ? byId.get(r.parent_reply_id) : undefined;
+    const depth = depthOf(r);
+    const report = owner ? '' : ` · ${reportLink('reply', r.id)}`;
+    const quote = parent
+      ? `<blockquote class="reply-quote"><a href="#r-${parent.id}">回复 #${parent.id}</a> · ${esc(parent.author_name)}：${esc(quoteExcerpt(parent.body_md))}</blockquote>`
+      : r.parent_reply_id
+        ? `<p class="reply-quote dim">回复 #${r.parent_reply_id}（不可见）</p>`
+        : '';
+    return `<li class="reply-item depth-${depth}${isOp ? ' is-op' : ''}" id="r-${r.id}" style="--depth:${depth}">
+  <div class="head"><span class="num">${i + 1}楼</span> · ${esc(r.author_name)}${isOp ? ' <span class="tag op">楼主</span>' : ''} · ${esc(fmt(r.created_at))}${r.edited_at ? ' · 已编辑' : ''}${parent ? ` · 回复 #${parent.id}` : ''}${report} · <a class="dim small" href="${selfPath}?reply=${r.id}#reply-form">回复</a></div>
+  ${quote}
+  ${owner ? `<div class="owner-actions"><a class="dim small" href="/edit?kind=reply&amp;id=${r.id}">编辑</a>${deleteForm('reply', r.id, '删除这楼')}</div>` : ''}
   <div class="md">${body.html}</div>
   ${r.image_id ? `<img class="post-img" src="/img/${r.image_id}" alt="回复图片" loading="lazy">` : ''}
 </li>`;
-    },
-  );
+  });
 
   const nav =
     thread.prevId || thread.nextId
@@ -305,14 +343,16 @@ export function threadHtml({ thread, board }: ThreadViewInput, write: WriteCtx):
       : '';
 
   const threadFlags = `${thread.image_id ? '<span class="tag">图</span>' : ''}${flagsHtml(thread.pinned, thread.featured)}`;
+  const postEdit = postOwner ? `<p class="owner-actions"><a class="dim small" href="/edit?kind=post&amp;id=${thread.id}">编辑</a></p>` : '';
 
   return `<header class="page-head">
 <p class="crumb"><a href="/">主板</a> / <a href="/b/${esc(thread.board_id)}">${esc(board?.name ?? thread.board_id)}</a></p>
 ${threadFlags ? `<p class="hero-tags">${threadFlags}</p>` : ''}
 <h1>${esc(thread.title)}</h1>
-<p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} · ${esc(fmt(thread.created_at))} · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
+<p class="meta"><span class="num">#${thread.id}</span> · ${esc(thread.author_name)} <span class="tag op">楼主</span> · ${esc(fmt(thread.created_at))}${thread.edited_at ? ' · 已编辑' : ''} · ${thread.views} 阅 · ${thread.replies.length} 回复${postOwner ? '' : ` · ${reportLink('post', thread.id)}`}</p>
 </header>
 ${write.notice}
+${postEdit}
 ${postOwner ? deleteForm('post', thread.id, '删除这贴') : ''}
 ${windowHtml(
   '正文与回复',
@@ -328,7 +368,13 @@ ${writeFormHtml(write, {
   boardId: thread.board_id,
   postId: thread.id,
   locked: !!board?.locked,
-  summary: '回这一贴',
+  summary: replyTo ? `回复 #${replyTo.id}` : '回这一贴',
   submit: '提交回复',
+  ...(replyTo ? {
+    parentId: replyTo.id,
+    quote: quoteExcerpt(replyTo.body_md),
+    quoteAuthor: replyTo.author_name,
+    cancelHref: `${selfPath}#r-${replyTo.id}`,
+  } : {}),
 })}`;
 }

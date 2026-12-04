@@ -85,6 +85,7 @@ migrations/       D1 的 SQL，按序号应用
   0007_boards_rebrand.sql  显示名改静竹轩/武艺/望月台、新增心法与藏经阁、日志 ord 顺延
   0008_auto_topic_notice.sql  干净主题自动放行后的板块公告文案
   0009_short_board_notices.sql  公告收缩，政策移入入站须知
+  0010_thread_features.sql  浏览量 / 编辑标记 / 回复层级
 src/
   render.ts       esc() + HTML 页壳（含页脚免责）+ Response 工厂 + 安全头（含 303/400/403/405/413/415/503）+ adminHtml() 的 no-store
   pages.ts        主板 / 板块 / 帖子三种页的 HTML + 写入表单、错误码文案、举报/删帖入口、工具栏/颜文字/内容折叠命令
@@ -136,7 +137,7 @@ wrangler.json     Pages 生产绑定：D1 正式库 bbs、R2 bbs-media；本地 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars       # 本地密钥只在 .dev.vars；它已被 Git 忽略
-npm run db:reset:local               # 清 .wrangler/state、对本地 bbs 模拟库建 0001–0008 表
+npm run db:reset:local               # 清 .wrangler/state、对本地 bbs 模拟库建 0001–0010 表
 npm run db:fixture:local             # 演示数据（含 XSS / 图片 / javascript: 探针），只给本地
 npm run dev                          # http://127.0.0.1:8787，D1 + R2 绑定来自 wrangler.json
 npm run check:local                  # 只读页断言，需要 dev 已在跑
@@ -149,7 +150,8 @@ npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
 npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口
 npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台
-npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行；放最后
+npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行
+npm run check:thread                 # 浏览量 / 楼主 / 引用层级 / 作者编辑
 ```
 
 `--local` 的 D1 和 R2 都落在 `.wrangler/state`，第一次执行建库、不需要 `wrangler d1 create`（上面这条是实测跑通的顺序）。生产上要先 `wrangler r2 bucket create bbs-media`，再在 Pages 项目里把 `BBS_MEDIA` 绑到这个桶；完整清单见 [docs/PRODUCTION-SECURITY.md](docs/PRODUCTION-SECURITY.md)。
@@ -170,6 +172,16 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.5 楼层、浏览量与编辑（2026-12-04，本地）
+
+- **楼主**：帖子头用「楼主」tag 标出；回复里与楼主 `author_hash` 相同的楼层也带白底反色「楼主」，回复项加白色上边框。
+- **层级与引用**：`0010` 给 replies 加 `parent_reply_id`；回复区按父链缩进，最多三档；引用块显示父楼作者 + 140 字纯文本。每楼「回复」链接带 `?reply=<id>#reply-form`，表单写 `parent` 并预览；父楼不在或未过审返回 `e=parent`。
+- **浏览量**：`posts.views` 在每次已过审帖子页 GET 时 +1（不按访客去重）；帖子页和板块列表显示 `N 阅`。
+- **编辑**：新增 `/edit`，只认签名访客 cookie 的 `author_hash`；支持帖子标题/正文和回复正文，图片不变。保存后一律回到 `pending`、写 `edited_at` 和 `mod_log(edit)`，前台标「已编辑」；驳回/删除的内容不可编辑。这是防止用编辑绕过审核的安全默认。
+- **迁移**：`0010_thread_features.sql`；本地链 `0001–0010`。生产仍停在 0008，0009/0010 等部署时补。
+- **回归**：新增 `check:thread` **36 / 0**；`check:local` 97、`check:security` 57、`check:injection` 43、`check:write` 135、`check:admin` 131、`check:reports` 125、`check:media` 76；`check:lexicon` 61 未重跑。合计 **761**；`tsc` 干净。
+- **截图**：[楼主 / 引用 / 层级 / 浏览数](docs/assets/m-b4-5-thread-866.png)（866×1100）。
+
 ## B4.4 界面：全页 01 底纹 + 入站须知弹层（2026-12-04，本地）
 
 - **底纹铺满**：去掉只在 hero 里、且向下渐隐的二进制层，改成 body 的 180×160 `01` SVG 平铺背景；全站所有页面共用，不再由首页单独渲染大段二进制文本。
@@ -177,7 +189,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **文案收敛**：hero 副标题缩成「黑白终端 · 匿名 · 不存原始 IP」，跑马灯只留题记，页脚只留信用 + 「使用须知」+ 一行免责；发帖表单只留一句「图片/链接/命中词先审；干净内容自动发布。」板块公告由 `0009_short_board_notices.sql` 缩成各区信息，不再重复政策。
 - **回归**：`check:local` 97 / 0、`check:security` **57 / 0**（新增弹层/确认 cookie/外跳拦截 7 条）、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:media` 76 / 0；`tsc` 干净；`check:lexicon` 61 未重跑。合计 **725**。
 - **截图**：[入站须知](docs/assets/m-b4-4-notice-866.png)、[同意后首页](docs/assets/m-b4-4-home-866.png)（866×900，干净 fixture）。
-- **待上线**：B4.3 已推 `3159c82` 并应用生产 0008；B4.4 尚未推，生产还缺 `0009`。
+- **待上线**：B4.3 已推 `3159c82` 并应用生产 0008；B4.4/B4.5 尚未推，生产还缺 `0009`、`0010`。
 
 ## B4.3 干净主题也自动放行（2026-12-04，本地）
 
@@ -407,7 +419,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.1 | 生产安全审计：密钥隔离、BBS_ENV 门禁、后台/身份加固、图片 no-store、专项测试与运维文档 | 完成（已推 afe5712）。总 715；security 50 |
 | B4.2 | Pages 生产部署：wrangler 生产绑定、D1 APAC、R2、7 条迁移、Secrets/Turnstile/自定义域 | 完成（已推 b275e44）。线上冒烟通过 |
 | B4.3 | 干净主题自动放行、0008 公告文案、界面政策文案同步 | 完成（已推 3159c82，生产 0008 已应用）。总 718；write 135 |
-| B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 本地完成，未推。总 725；security 57；生产 0009 待补 |
+| B4.4 | 全页 01 底纹、入站须知弹层、文案收敛、0009 公告 | 本地完成，未推。总 725；security 57 |
+| B4.5 | 楼主/层级/引用、浏览量、作者编辑（编辑回待审）、0010 | 本地完成，未推。总 761；thread 36；生产 0009/0010 待补 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

@@ -1,6 +1,6 @@
 import type { Ctx } from '../../src/env';
 import { threadHtml } from '../../src/pages';
-import { getBoard, threadById, threadUrl } from '../../src/queries';
+import { bumpThreadViews, getBoard, threadById, threadUrl } from '../../src/queries';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
 import { buildWriteCtx } from '../../src/write';
 
@@ -11,8 +11,11 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   if (request.method !== 'GET') return methodNotAllowed(`/post/${raw}`);
   if (!ID.test(raw)) return notFound(`/post/${raw}`);
 
+  await bumpThreadViews(env.BBS_DB, Number(raw));
   const thread = await threadById(env.BBS_DB, Number(raw));
   if (!thread) return notFound(`/post/${raw}`);
+  const replyRaw = new URL(request.url).searchParams.get('reply') ?? '';
+  const replyTo = ID.test(replyRaw) ? thread.replies.find((r) => r.id === Number(replyRaw)) ?? null : null;
 
   const board = await getBoard(env.BBS_DB, thread.board_id);
   const canonical = threadUrl(thread);
@@ -21,7 +24,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
       title: `${thread.title} · 小竹峰 BBS`,
       description: thread.title,
       path: canonical,
-      body: threadHtml({ thread, board: board ?? undefined }, await buildWriteCtx(env, request)),
+      body: threadHtml({ thread, board: board ?? undefined, replyTo }, await buildWriteCtx(env, request)),
     }),
   );
 };

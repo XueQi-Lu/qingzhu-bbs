@@ -262,9 +262,10 @@ console.log('\n回帖自动放行与图片审核');
 {
   const auto = await upload({ intent: 'reply', post: String(FLOOR), body: '媒体验收自动回复 (´･ω･`)' }, null, { ip: ipOf(68) });
   check('纯文本/颜文字回复自动发布', auto.status === 303 && auto.done === 'live', `${auto.status} ${auto.done}`);
-  check('自动回复 approved', d1(`SELECT status FROM replies WHERE body_md LIKE '媒体验收自动回复%'`)[0]?.status === 'approved');
+  const autoId = d1(`SELECT id FROM replies WHERE body_md LIKE '媒体验收自动回复%' ORDER BY id DESC LIMIT 1`)[0]?.id;
+  check('自动回复 approved', d1(`SELECT status FROM replies WHERE id = ${autoId}`)[0]?.status === 'approved');
   check('自动回复结算计数为 1', d1(`SELECT reply_count FROM posts WHERE id = ${FLOOR}`)[0]?.reply_count === 1);
-  check('自动回复记 auto_approve', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action = 'auto_approve' AND target_type = 'reply' AND target_id = (SELECT id FROM replies WHERE body_md LIKE '媒体验收自动回复%' LIMIT 1)`)[0]?.n === 1);
+  check('自动回复记 auto_approve', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action = 'auto_approve' AND target_type = 'reply' AND target_id = ${autoId}`)[0]?.n === 1);
   check('自动回复出现在楼里', (await get(`/post/${FLOOR}`)).body.includes('媒体验收自动回复'));
 
   const link = await upload({ intent: 'reply', post: String(FLOOR), body: '媒体验收链接回复 https://example.com' }, null, { ip: ipOf(69) });

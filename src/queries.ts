@@ -28,6 +28,7 @@ export interface Thread {
   pinned: boolean;
   featured: boolean;
   slug: string;
+  views: number;
 }
 
 export interface Message {
@@ -37,6 +38,8 @@ export interface Message {
   created_at: string;
   body_md: string;
   image_id: number;
+  edited_at: string;
+  parent_reply_id: number;
 }
 
 export interface ThreadDetail {
@@ -50,6 +53,8 @@ export interface ThreadDetail {
   pinned: boolean;
   featured: boolean;
   slug: string;
+  views: number;
+  edited_at: string;
   image_id: number;
   replies: Message[];
   prevId: number;
@@ -87,6 +92,7 @@ function toThread(row: Row): Thread {
     pinned: b(row, 'pinned'),
     featured: b(row, 'featured'),
     slug: s(row, 'slug'),
+    views: n(row, 'views'),
   };
 }
 
@@ -125,7 +131,7 @@ export async function listThreads(db: D1Database, boardId: string, page: number,
       : 'pinned DESC, created_at DESC, id DESC';
   const [rows, totalRow] = await db.batch<Row>([
     db.prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug
+      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug, views
        FROM posts
        WHERE board_id = ?1 AND status = 'approved'
        ORDER BY ${order}
@@ -141,7 +147,7 @@ export async function listThreads(db: D1Database, boardId: string, page: number,
 export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[]> {
   const rows = await db
     .prepare(
-      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug
+      `SELECT id, board_id, title, author_name, created_at, reply_count, last_reply_at, pinned, featured, slug, views
        FROM posts
        WHERE status = 'approved'
        ORDER BY COALESCE(last_reply_at, created_at) DESC, id DESC
@@ -156,7 +162,7 @@ export async function recentThreads(db: D1Database, limit = 10): Promise<Thread[
 async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value: string | number): Promise<ThreadDetail | null> {
   const head = await db
     .prepare(
-      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.featured, p.slug,
+      `SELECT p.id, p.board_id, p.title, p.author_name, p.author_hash, p.created_at, p.body_md, p.pinned, p.featured, p.slug, p.views, p.edited_at,
               COALESCE(a.id, 0) AS image_id
          FROM posts p
          LEFT JOIN attachments a ON a.target_type = 'post' AND a.target_id = p.id
@@ -169,7 +175,7 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
 
   const [replyRows, neighbours] = await db.batch<Row>([
     db.prepare(
-      `SELECT r.id, r.author_name, r.author_hash, r.created_at, r.body_md,
+      `SELECT r.id, r.author_name, r.author_hash, r.created_at, r.body_md, r.edited_at, COALESCE(r.parent_reply_id, 0) AS parent_reply_id,
               COALESCE(a.id, 0) AS image_id
          FROM replies r
          LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
@@ -194,6 +200,8 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     created_at: s(r, 'created_at'),
     body_md: s(r, 'body_md'),
     image_id: n(r, 'image_id'),
+    edited_at: s(r, 'edited_at'),
+    parent_reply_id: n(r, 'parent_reply_id'),
   }));
   const near = neighbours?.results[0] ?? {};
 
@@ -208,6 +216,8 @@ async function loadThread(db: D1Database, where: 'id = ?1' | 'slug = ?1', value:
     pinned: b(head, 'pinned'),
     featured: b(head, 'featured'),
     slug: s(head, 'slug'),
+    views: n(head, 'views'),
+    edited_at: s(head, 'edited_at'),
     image_id: n(head, 'image_id'),
     replies,
     prevId: n(near, 'prev'),
@@ -221,6 +231,58 @@ export function threadById(db: D1Database, id: number): Promise<ThreadDetail | n
 
 export function threadBySlug(db: D1Database, slug: string): Promise<ThreadDetail | null> {
   return loadThread(db, 'slug = ?1', slug);
+}
+
+/** 公开帖子页每次访问 +1；只对 approved 生效。 */
+export async function bumpThreadViews(db: D1Database, id: number): Promise<void> {
+  await db.prepare("UPDATE posts SET views = views + 1 WHERE id = ?1 AND status = 'approved'").bind(id).run();
+}
+
+export async function bumpThreadViewsBySlug(db: D1Database, slug: string): Promise<void> {
+  await db.prepare("UPDATE posts SET views = views + 1 WHERE slug = ?1 AND status = 'approved'").bind(slug).run();
+}
+
+export interface EditablePost {
+  id: number;
+  board_id: string;
+  title: string;
+  body_md: string;
+  slug: string;
+}
+
+export interface EditableReply {
+  id: number;
+  post_id: number;
+  body_md: string;
+  slug: string;
+}
+
+export async function editablePost(db: D1Database, id: number, authorHash: string): Promise<EditablePost | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, board_id, title, body_md, COALESCE(slug, '') AS slug
+         FROM posts
+        WHERE id = ?1 AND author_hash = ?2 AND status IN ('pending', 'approved') LIMIT 1`,
+    )
+    .bind(id, authorHash)
+    .first<Row>();
+  return row
+    ? { id: n(row, 'id'), board_id: s(row, 'board_id'), title: s(row, 'title'), body_md: s(row, 'body_md'), slug: s(row, 'slug') }
+    : null;
+}
+
+export async function editableReply(db: D1Database, id: number, authorHash: string): Promise<EditableReply | null> {
+  const row = await db
+    .prepare(
+      `SELECT r.id, r.post_id, r.body_md, COALESCE(p.slug, '') AS slug
+         FROM replies r JOIN posts p ON p.id = r.post_id
+        WHERE r.id = ?1 AND r.author_hash = ?2 AND r.status IN ('pending', 'approved') LIMIT 1`,
+    )
+    .bind(id, authorHash)
+    .first<Row>();
+  return row
+    ? { id: n(row, 'id'), post_id: n(row, 'post_id'), body_md: s(row, 'body_md'), slug: s(row, 'slug') }
+    : null;
 }
 
 /**
