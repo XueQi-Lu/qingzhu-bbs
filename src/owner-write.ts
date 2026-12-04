@@ -37,10 +37,10 @@ export async function publishOwnerPost(db: D1Database, input: OwnerPostInput): P
       .bind(input.boardId, input.title, input.body, OWNER_NAME, OWNER_HASH, input.ipHash, input.nowIso, input.pinned ? 1 : 0, input.featured ? 1 : 0),
     db
       .prepare(
-        `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-         VALUES ('owner_publish', 'post', last_insert_rowid(), 'admin', 'owner', ?1, ?2)`,
+        `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+         VALUES ('owner_publish', 'post', last_insert_rowid(), 'admin', ?3, 'owner', ?1, ?2)`,
       )
-      .bind(input.nowIso, input.ipHash),
+      .bind(input.nowIso, input.ipHash, OWNER_NAME),
   ]);
   return Number(insert?.meta.last_row_id ?? 0);
 }
@@ -62,10 +62,10 @@ export async function publishOwnerReply(db: D1Database, input: OwnerReplyInput):
     ),
     db
       .prepare(
-        `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-         VALUES ('owner_reply', 'reply', last_insert_rowid(), 'admin', 'owner', ?1, ?2)`,
+        `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+         VALUES ('owner_reply', 'reply', last_insert_rowid(), 'admin', ?3, 'owner', ?1, ?2)`,
       )
-      .bind(input.nowIso, input.ipHash),
+      .bind(input.nowIso, input.ipHash, OWNER_NAME),
   ]);
   return Number(insert?.meta.last_row_id ?? 0);
 }

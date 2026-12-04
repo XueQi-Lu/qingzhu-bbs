@@ -171,6 +171,7 @@ export async function setPostFlag(
   value: boolean,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<boolean> {
   const column = flag === 'pinned' ? 'pinned' : 'featured';
   const action = flag === 'pinned' ? (value ? 'pin' : 'unpin') : value ? 'feature' : 'unfeature';
@@ -178,7 +179,7 @@ export async function setPostFlag(
     db
       .prepare(`UPDATE posts SET ${column} = ?1, updated_at = ?2 WHERE id = ?3 AND status = 'approved'`)
       .bind(value ? 1 : 0, nowIso, id),
-    logStmt(db, action, 'post', id, '', nowIso, ipH),
+    logStmt(db, action, 'post', id, '', nowIso, ipH, actorName),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -189,10 +190,11 @@ export async function setBoardNotice(
   notice: string,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<boolean> {
   const [res] = await db.batch([
     db.prepare('UPDATE boards SET notice = ?1 WHERE id = ?2').bind(notice, board),
-    logStmt(db, 'notice', 'board', 0, board, nowIso, ipH),
+    logStmt(db, 'notice', 'board', 0, board, nowIso, ipH, actorName),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -267,13 +269,14 @@ function logStmt(
   reason: string,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6)`,
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6, ?7)`,
     )
-    .bind(action, targetType, targetId, reason, nowIso, ipH);
+    .bind(action, targetType, targetId, actorName, reason, nowIso, ipH);
 }
 
 /**
@@ -288,6 +291,7 @@ export async function resolveReport(
   action: ReportAction,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<{ targetType: 'post' | 'reply'; targetId: number } | null> {
   const row = await db
     .prepare(
@@ -335,14 +339,14 @@ export async function resolveReport(
             .bind(targetId),
         );
       }
-      stmts.push(logStmt(db, 'delete', targetType, targetId, 'from_report', nowIso, ipH));
+      stmts.push(logStmt(db, 'delete', targetType, targetId, 'from_report', nowIso, ipH, actorName));
     }
     stmts.push(db.prepare(`UPDATE reports SET status = 'handled' WHERE id = ?1 AND status = 'open'`).bind(reportId));
-    stmts.push(logStmt(db, 'report_handle', 'report', reportId, reason, nowIso, ipH));
+    stmts.push(logStmt(db, 'report_handle', 'report', reportId, reason, nowIso, ipH, actorName));
   } else {
     const next = action === 'report_handle' ? 'handled' : 'dismissed';
     stmts.push(db.prepare(`UPDATE reports SET status = ?1 WHERE id = ?2 AND status = 'open'`).bind(next, reportId));
-    stmts.push(logStmt(db, action, 'report', reportId, reason, nowIso, ipH));
+    stmts.push(logStmt(db, action, 'report', reportId, reason, nowIso, ipH, actorName));
   }
 
   await db.batch(stmts);
@@ -366,6 +370,7 @@ export async function moderate(
   action: ModAction,
   nowIso: string,
   ipH: string | null,
+  actorName = '',
 ): Promise<void> {
   const table = kind === 'post' ? 'posts' : 'replies';
   const status = NEXT_STATUS[action];
@@ -390,12 +395,7 @@ export async function moderate(
       ).bind(id),
     );
   }
-  stmts.push(
-    db.prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, ?2, ?3, 'admin', '', ?4, ?5)`,
-    ).bind(action, kind, id, nowIso, ipH),
-  );
+  stmts.push(logStmt(db, action, kind, id, '', nowIso, ipH, actorName));
   await db.batch(stmts);
 }
 
@@ -408,13 +408,19 @@ export async function loginFailures(db: D1Database, ipH: string, sinceIso: strin
   return row ? n(row, 'n') : 0;
 }
 
-export async function noteLogin(db: D1Database, action: 'login' | 'login_fail', ipH: string, nowIso: string): Promise<void> {
+export async function noteLogin(
+  db: D1Database,
+  action: 'login' | 'logout' | 'login_fail',
+  ipH: string,
+  nowIso: string,
+  actorName = '',
+): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-       VALUES (?1, 'session', 0, 'admin', '', ?2, ?3)`,
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       VALUES (?1, 'session', 0, 'admin', ?2, '', ?3, ?4)`,
     )
-    .bind(action, nowIso, ipH)
+    .bind(action, actorName, nowIso, ipH)
     .run();
 }
 
@@ -422,11 +428,14 @@ export async function noteLogin(db: D1Database, action: 'login' | 'login_fail', 
 export async function recentActions(
   db: D1Database,
   limit = 8,
-): Promise<{ action: string; target_type: string; target_id: number; created_at: string }[]> {
+): Promise<{ action: string; target_type: string; target_id: number; actor_name: string; created_at: string }[]> {
   const rows = await db
     .prepare(
-      `SELECT action, target_type, target_id, created_at FROM mod_log
-        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss') ORDER BY id DESC LIMIT ?1`,
+      `SELECT action, target_type, target_id, actor_name, created_at FROM mod_log
+        WHERE action IN ('approve','reject','delete','auto_approve','report_handle','report_dismiss',
+                         'edit','owner_edit','owner_delete','owner_publish','owner_reply',
+                         'pin','unpin','feature','unfeature','identity_enable','identity_disable','login','logout')
+        ORDER BY id DESC LIMIT ?1`,
     )
     .bind(limit)
     .all<Row>();
@@ -434,6 +443,7 @@ export async function recentActions(
     action: s(r, 'action'),
     target_type: s(r, 'target_type'),
     target_id: n(r, 'target_id'),
+    actor_name: s(r, 'actor_name'),
     created_at: s(r, 'created_at'),
   }));
 }

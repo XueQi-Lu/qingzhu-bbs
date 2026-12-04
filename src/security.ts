@@ -147,14 +147,3 @@ export function ownerCookie(signed: string, secure: boolean, maxAgeSeconds: numb
 export function ownerCookieClear(secure: boolean): string {
   return `${OWNER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
-
-export async function verifyOwner(secret: string, raw: string | null): Promise<boolean> {
-  if (!secret || !raw) return false;
-  const at = raw.lastIndexOf('.');
-  if (at <= 0) return false;
-  const exp = raw.slice(0, at);
-  const mac = raw.slice(at + 1);
-  if (!/^\d{1,20}$/.test(exp) || !/^[0-9a-f]{64}$/.test(mac)) return false;
-  if (Number(exp) * 1000 <= Date.now()) return false;
-  return constantTimeEqual(mac, await hmacHex(secret, `owner|${exp}`));
-}

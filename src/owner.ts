@@ -5,13 +5,13 @@
  */
 import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
-import { adminSession } from './admin';
+import { getAdminSession, getOwnerSession } from './admin-session';
 import { OWNER_NAME } from './owner-identity';
 import { publishOwnerPost, publishOwnerReply } from './owner-write';
 import { getBoard, listBoards } from './queries';
 import { adminNav } from './admin-nav';
 import { adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
-import { clientIp, ipHash, readCookie, sameOrigin, verifyOwner, OWNER_COOKIE } from './security';
+import { clientIp, ipHash, sameOrigin } from './security';
 import { cleanBody, cleanOneLine, LIMITS } from './write';
 import { readUrlEncoded } from './forms';
 import type { Board } from './queries';
@@ -72,7 +72,7 @@ ${adminNav('write')}
 export async function handleOwnerWrite(env: Env, request: Request): Promise<Response> {
   const gate = adminEnabled(env);
   if (!gate.open) return closed();
-  if (!(await adminSession(env, request))) return unauthorized();
+  if (!(await getAdminSession(env, request))) return unauthorized();
 
   if (request.method === 'GET') {
     const boards = (await listBoards(env.BBS_DB)).filter((b) => !b.locked);
@@ -108,11 +108,6 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   return redirect(`/post/${id}`);
 }
 
-async function ownerLoggedIn(env: Env, request: Request): Promise<boolean> {
-  if (!env.ADMIN_KEY) return false;
-  return verifyOwner(env.ADMIN_KEY, readCookie(request.headers.get('Cookie'), OWNER_COOKIE));
-}
-
 function ownerError(status: number, title: string, message: string): Response {
   return adminHtml(
     page({
@@ -129,7 +124,7 @@ function ownerError(status: number, title: string, message: string): Response {
 export async function handleOwnerSubmit(env: Env, request: Request): Promise<Response> {
   const gate = adminEnabled(env);
   if (!gate.open) return ownerError(503, '503 · 站长入口不可用', '审核台暂未开放。');
-  if (!(await ownerLoggedIn(env, request))) return ownerError(401, '401 · 站长会话过期', '请重新到 /admin 登录。');
+  if (!(await getOwnerSession(env, request))) return ownerError(401, '401 · 站长身份未开启', '请先到 /admin 开启公开站长身份。');
   if (request.method !== 'POST') return ownerError(405, '405', '只接受 POST。');
   if (!sameOrigin(request)) return ownerError(403, '403', '这个动作不是从本站发起的。');
 

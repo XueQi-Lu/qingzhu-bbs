@@ -4,7 +4,7 @@
  * 与审核台分开：这里只处理已发布（approved）内容，不碰待审队列。
  * 所有动作先过服务端管理员会话，再校验目标与参数；作者身份列不提供任何输入字段。
  */
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
 import { authorLabel } from './author';
@@ -13,10 +13,10 @@ import { flagsJson, scan, scanSubmission } from './lexicon';
 import { LIMITS, cleanBody, cleanOneLine } from './write';
 import { clientIp, ipHash, sameOrigin } from './security';
 import { adminHtml, esc, page, redirect } from './render';
-import { fmt, noticeHtml } from './pages';
+import { fmt } from './pages';
 import { listBoards, threadUrl, type Board } from './queries';
 import { setPostFlag } from './moderation';
-import { adminSession } from './admin';
+import { getAdminSession, ADMIN_ACTOR_NAME } from './admin-session';
 import { readUrlEncoded } from './forms';
 
 type Row = Record<string, unknown>;
@@ -190,9 +190,21 @@ export async function getContentItem(db: D1Database, kind: 'post' | 'reply', id:
   return rows.results[0] ? toItem(rows.results[0]) : null;
 }
 
-function logSql(action: string, kind: 'post' | 'reply', id: number, reason: string): string {
-  return `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
-          VALUES ('${action}', '${kind}', ${id}, 'admin', '${reason}', ?, ?)`;
+function logStmt(
+  db: D1Database,
+  action: string,
+  kind: 'post' | 'reply',
+  id: number,
+  reason: string,
+  nowIso: string,
+  ipH: string,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       VALUES (?1, ?2, ?3, 'admin', ?4, ?5, ?6, ?7)`,
+    )
+    .bind(action, kind, id, ADMIN_ACTOR_NAME, reason, nowIso, ipH);
 }
 
 export async function editContentPost(
@@ -214,7 +226,7 @@ export async function editContentPost(
           WHERE id = ?6 AND status = 'approved'`,
       )
       .bind(title, body, flags, level, nowIso, id),
-    db.prepare(logSql(action, 'post', id, 'admin_content')).bind(nowIso, ipH),
+    logStmt(db, action, 'post', id, 'admin_content', nowIso, ipH),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -237,7 +249,7 @@ export async function editContentReply(
           WHERE id = ?5 AND status = 'approved'`,
       )
       .bind(body, flags, level, nowIso, id),
-    db.prepare(logSql(action, 'reply', id, 'admin_content')).bind(nowIso, ipH),
+    logStmt(db, action, 'reply', id, 'admin_content', nowIso, ipH),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -252,7 +264,7 @@ export async function deleteContentPost(
   const [res] = await db.batch([
     db.prepare(`UPDATE replies SET status = 'deleted', updated_at = ?1 WHERE post_id = ?2 AND status IN ('pending', 'approved')`).bind(nowIso, id),
     db.prepare(`UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'approved'`).bind(nowIso, id),
-    db.prepare(logSql(action, 'post', id, 'admin_content')).bind(nowIso, ipH),
+    logStmt(db, action, 'post', id, 'admin_content', nowIso, ipH),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -272,7 +284,7 @@ export async function deleteContentReply(
           last_reply_at = (SELECT MAX(created_at) FROM replies WHERE post_id = posts.id AND status = 'approved')
         WHERE id = (SELECT post_id FROM replies WHERE id = ?1)`,
     ).bind(id),
-    db.prepare(logSql(action, 'reply', id, 'admin_content')).bind(nowIso, ipH),
+    logStmt(db, action, 'reply', id, 'admin_content', nowIso, ipH),
   ]);
   return (res?.meta.changes ?? 0) > 0;
 }
@@ -339,6 +351,17 @@ function pagerHtml(f: ContentFilters, pageNow: number, pages: number): string {
   return `<p class="pager">${links.join(' ')}</p>`;
 }
 
+function contentNotice(query: URLSearchParams): string {
+  const done = query.get('done') ?? '';
+  if (done === 'edited') return '<p class="notice">内容已保存，仍保持已发布状态。</p>';
+  if (done === 'deleted') return '<p class="notice">内容已删除。</p>';
+  if (done === 'flag') return '<p class="notice">标记已更新。</p>';
+  const code = query.get('e') ?? '';
+  if (!code) return '';
+  const text = code === 'missing' ? '目标不存在或已不在已发布状态。' : code === 'empty' ? '标题和正文不能为空。' : code === 'long' ? '超过长度上限。' : '请求不正确。';
+  return `<p class="notice err">${esc(text)}</p>`;
+}
+
 function listHtml(result: ContentPage, f: ContentFilters, boards: Board[]): string {
   return `<h1>内容管理</h1>
 ${adminNav('content')}
@@ -394,7 +417,7 @@ function unauthorized(): Response {
 export async function handleContent(env: Env, request: Request): Promise<Response> {
   const gate = adminEnabled(env);
   if (!gate.open) return closed();
-  if (!(await adminSession(env, request))) return unauthorized();
+  if (!(await getAdminSession(env, request))) return unauthorized();
   const url = new URL(request.url);
   const f = readContentFilters(url.searchParams);
   const boards = await listBoards(env.BBS_DB);
@@ -409,7 +432,7 @@ export async function handleContent(env: Env, request: Request): Promise<Respons
       return adminHtml(page({ title: '编辑内容 · 审核台', path: '/admin/content', noindex: true, body: editHtml(item, f) }));
     }
     const result = await contentPage(env.BBS_DB, f);
-    const notice = noticeHtml(url.searchParams);
+    const notice = contentNotice(url.searchParams);
     return adminHtml(page({ title: '内容管理 · 审核台', path: '/admin/content', noindex: true, body: `${notice}${listHtml(result, f, boards)}` }));
   }
 
@@ -449,7 +472,7 @@ export async function handleContent(env: Env, request: Request): Promise<Respons
     if (kind !== 'post') return redirect(`/admin/content${contentHref(f, { e: 'bad' })}`);
     const flag = op === 'pin' ? 'pinned' : 'featured';
     const value = op === 'pin' ? !item.pinned : !item.featured;
-    await setPostFlag(env.BBS_DB, id, flag, value, nowIso, ipH);
+    await setPostFlag(env.BBS_DB, id, flag, value, nowIso, ipH, ADMIN_ACTOR_NAME);
     return redirect(`/admin/content${contentHref(f, { done: 'flag' })}`);
   }
 

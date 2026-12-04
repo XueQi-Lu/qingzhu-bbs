@@ -195,15 +195,17 @@ console.log('\n编辑：作者信息不被改写');
   check('编辑后仍是 approved', row.status === 'approved', String(row.status));
   check('作者姓名/哈希/角色未变', row.author_name === 'B52访客2' && row.author_hash === 'b52-2' && row.author_role === 'visitor', `${row.author_name}/${row.author_hash}/${row.author_role}`);
   check('edited_at 已记录', !!row.edited_at, String(row.edited_at));
-  const log = d1(`SELECT action, actor, reason FROM mod_log WHERE target_type='post' AND target_id=${P + 2} ORDER BY id DESC LIMIT 1`)[0] ?? {};
+  const log = d1(`SELECT action, actor, actor_name, reason FROM mod_log WHERE target_type='post' AND target_id=${P + 2} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('访客帖子编辑日志为 edit/admin', log.action === 'edit' && log.actor === 'admin', `${log.action}/${log.actor}`);
+  check('编辑日志带 actor_name', log.actor_name === 'Lu Xueqi', String(log.actor_name));
 
   const owner = await post('/admin/content' + back, { op: 'edit', kind: 'post', id: String(P), title: T.ownerEditNew, body: 'B52 站长编辑后正文。' }, admin);
   check('站长帖子编辑 303', owner.status === 303 && owner.done === 'edited', `${owner.status}`);
   const orow = d1(`SELECT title, author_name, author_hash, author_role FROM posts WHERE id = ${P}`)[0] ?? {};
   check('站长帖子作者仍是 owner', orow.title === T.ownerEditNew && orow.author_name === 'Lu Xueqi' && orow.author_hash === 'owner' && orow.author_role === 'owner', JSON.stringify(orow));
-  const olog = d1(`SELECT action FROM mod_log WHERE target_type='post' AND target_id=${P} ORDER BY id DESC LIMIT 1`)[0] ?? {};
+  const olog = d1(`SELECT action, actor_name FROM mod_log WHERE target_type='post' AND target_id=${P} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('站长内容编辑日志为 owner_edit', olog.action === 'owner_edit', String(olog.action));
+  check('站长内容编辑日志带 actor_name', olog.actor_name === 'Lu Xueqi', String(olog.actor_name));
 
   const reply = await post('/admin/content' + back, { op: 'edit', kind: 'reply', id: String(RX), body: T.replyEditNew }, admin);
   check('编辑回复 303', reply.status === 303 && reply.done === 'edited', `${reply.status}`);
@@ -223,8 +225,9 @@ console.log('\n置顶 / 精华');
   check('加精', feat.done === 'flag' && n(d1(`SELECT featured FROM posts WHERE id=${P + 2}`)[0]?.featured) === 1);
   const unfeat = await post('/admin/content' + back, { op: 'feature', kind: 'post', id: String(P + 2) }, admin);
   check('取消精华', unfeat.done === 'flag' && n(d1(`SELECT featured FROM posts WHERE id=${P + 2}`)[0]?.featured) === 0);
-  const logs = d1(`SELECT action FROM mod_log WHERE target_id=${P + 2} AND action IN ('pin','unpin','feature','unfeature') ORDER BY id`);
+  const logs = d1(`SELECT action, actor_name FROM mod_log WHERE target_id=${P + 2} AND action IN ('pin','unpin','feature','unfeature') ORDER BY id`);
   check('四次标记动作都有日志', logs.length === 4, JSON.stringify(logs));
+  check('标记日志都带 actor_name', logs.every((r) => r.actor_name === 'Lu Xueqi'), JSON.stringify(logs));
 }
 
 console.log('\n删除：计数、可见性与附件');
@@ -255,8 +258,9 @@ console.log('\n权限与日志');
   const cross = await post('/admin/content', { op: 'delete', kind: 'post', id: String(P + 2) }, admin, 'https://evil.example');
   check('跨源动作 403', cross.status === 403, String(cross.status));
   check('跨源没改状态', d1(`SELECT status FROM posts WHERE id=${P + 2}`)[0]?.status === 'approved');
-  const logs = d1(`SELECT actor, reason, ip_hash FROM mod_log WHERE target_id IN (${P},${P + 2},${P + 34},${RX},${RX + 10},${P + 35}) AND actor='admin'`);
+  const logs = d1(`SELECT actor, actor_name, reason, ip_hash FROM mod_log WHERE target_id IN (${P},${P + 2},${P + 34},${RX},${RX + 10},${P + 35}) AND actor='admin'`);
   check('管理员动作都有 ip_hash', logs.length > 0 && logs.every((r) => typeof r.ip_hash === 'string' && r.ip_hash.length === 64), JSON.stringify(logs.slice(0, 2)));
+  check('管理员动作都有 actor_name', logs.every((r) => r.actor_name === 'Lu Xueqi'), JSON.stringify(logs.slice(0, 2)));
 }
 
 // 清场（保留 fixture 只读数据）
