@@ -1,6 +1,7 @@
 import type { Ctx } from '../../src/env';
 import { boardHtml } from '../../src/pages';
 import { getBoard, listThreads } from '../../src/queries';
+import { getSiteNotice } from '../../src/settings';
 import { html, methodNotAllowed, notFound, page } from '../../src/render';
 import { buildWriteCtx, personalizationHeaders } from '../../src/write';
 
@@ -18,11 +19,13 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const sort = url.searchParams.get('sort') === 'hot' ? 'hot' : 'new';
   const data = await listThreads(env.BBS_DB, board.id, Number(url.searchParams.get('p') ?? '1'), sort);
   const write = await buildWriteCtx(env, request);
+  const siteNotice = await getSiteNotice(env.BBS_DB);
   return html(
     page({
       title: `${board.name} · 小竹峰 BBS`,
       description: board.tagline,
       path: `/b/${board.id}`,
+      siteNotice,
       body: boardHtml(board, data, write, sort),
     }),
     200,

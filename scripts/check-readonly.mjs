@@ -36,9 +36,9 @@ async function get(path, method = 'GET') {
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
   check('静态 CSS 带版本文件名', /\/assets\/bbs\.[^"]+\.css/.test(r.body));
   check('页面声明 favicon', r.body.includes('rel="icon"') && /\/favicon\.[^"]+\.svg/.test(r.body));
-  const svgIcon = await get('/favicon.20261204-b5.1.svg');
+  const svgIcon = await get('/favicon.20261205-b5.11.svg');
   check('favicon.svg 200 且是 SVG', svgIcon.status === 200 && (svgIcon.headers.get('content-type') ?? '').includes('image/svg+xml'), `${svgIcon.status} ${svgIcon.headers.get('content-type')}`);
-  const pngIcon = await get('/favicon.20261204-b5.1.png');
+  const pngIcon = await get('/favicon.20261205-b5.11.png');
   check('favicon.png 200 且是 PNG', pngIcon.status === 200 && (pngIcon.headers.get('content-type') ?? '').includes('image/png'), `${pngIcon.status} ${pngIcon.headers.get('content-type')}`);
 }
 

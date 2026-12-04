@@ -15,7 +15,7 @@ import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
 import type { Flags } from './lexicon';
 import { locate, parseFlags } from './lexicon';
-import { adminHtml, esc, page, redirect, stripC0 } from './render';
+import { adminHtml, esc, page, redirect } from './render';
 import { fmt } from './pages';
 import { clientIp, constantTimeEqual, ipHash, sameOrigin, sha256Hex } from './security';
 import {
@@ -42,7 +42,6 @@ import {
   recentActions,
   resolveReport,
   REPORT_ACTIONS,
-  setBoardNotice,
   setPostFlag,
   type AdminPost,
   type ModAction,
@@ -59,8 +58,6 @@ import { adminNav } from './admin-nav';
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_MAX_FAILS = 5;
 const ID = /^\d{1,9}$/;
-const BOARD = /^[a-z0-9_-]{1,24}$/;
-const NOTICE_MAX = 1000;
 
 function closed(reason: string): Response {
   console.warn(`admin closed: ${reason}`);
@@ -303,7 +300,7 @@ const TARGET_STATUS: Record<string, string> = {
   rejected: '已驳回',
   deleted: '已删除',
 };
-const targetLabel = (type: string): string => (type === 'reply' ? '回复' : type === 'report' ? '举报' : '帖');
+const targetLabel = (type: string): string => (type === 'reply' ? '回复' : type === 'report' ? '举报' : type === 'site' ? '全站公告' : '帖');
 
 function reportCard(r: OpenReport, filters: QueueFilters): string {
   const href = targetHref({ kind: r.target_type, id: r.target_id, post_id: r.post_id, slug: r.slug });
@@ -329,21 +326,6 @@ ${excerpt ? `<div class="qbody">${esc(excerpt)}</div>` : ''}
 <p>${buttons}</p>
 </form>
 </article>`;
-}
-
-function noticeForms(boards: QueueStats['boards']): string {
-  return `<h2 id="notices">分区公告</h2>
-<p class="dim small">每块板块一段纯文本公告，显示在板块页顶部；留空即撤下。</p>
-${boards
-  .map(
-    (b) => `<form method="post" action="/admin" class="noticeform">
-<input type="hidden" name="op" value="notice">
-<input type="hidden" name="board" value="${esc(b.id)}">
-<label>${esc(b.name)}<textarea name="notice" rows="3" maxlength="${NOTICE_MAX}">${esc(b.notice)}</textarea></label>
-<button class="btn" type="submit">保存公告</button>
-</form>`,
-  )
-  .join('\n')}`;
 }
 
 function approvedHtml(posts: AdminPost[], boardNames: Map<string, string>): string {
@@ -447,23 +429,27 @@ export async function handleQueue(env: Env, request: Request): Promise<Response>
 
   const body = `<h1>待审队列</h1>
 ${adminNav('queue')}
-<p class="actbar"><a class="btn" href="/admin/write">写文章</a></p>
 ${done}
-${identityHtml(session)}
-<p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
-${filtersHtml(filters, stats)}
-<p class="dim small">排序：命中等级从重到轻，同级按提交时间从早到晚。本页不分页渲染 Markdown，看到的是原文。</p>
-${queue.total === 0 ? '<p class="dim">队列空了。</p>' : queue.items.map((it) => itemHtml(it, filters, boardNames)).join('\n')}
-${pagerHtml(filters, queue.page, queue.pages)}
-<p class="meta">本页每页 ${queueSize} 条，共 ${queue.total} 条。</p>
-<h2 id="reports">待处理举报（${stats.openReports}）</h2>
-<p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
-${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
-${noticeForms(stats.boards)}
-${approvedHtml(approved, boardNames)}
-<h2>最近处理</h2>
-${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}${a.actor_name ? ` · ${esc(a.actor_name)}` : ''}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
-<form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
+<div class="admin-grid">
+  <div class="admin-col">
+    ${identityHtml(session)}
+    <p class="meta">待审 ${stats.postsPending} 帖 / ${stats.repliesPending} 回复 · 待处理举报 ${stats.openReports} · 撞重词 ${stats.deny} · 只撞优先 ${stats.priority} · 前台可见 ${stats.approvedPosts} 帖 / ${stats.approvedReplies} 回复</p>
+    ${filtersHtml(filters, stats)}
+    <p class="dim small">排序：命中等级从重到轻，同级按提交时间从早到晚。本页不分页渲染 Markdown，看到的是原文。</p>
+    ${queue.total === 0 ? '<p class="dim">队列空了。</p>' : queue.items.map((it) => itemHtml(it, filters, boardNames)).join('\n')}
+    ${pagerHtml(filters, queue.page, queue.pages)}
+    <p class="meta">本页每页 ${queueSize} 条，共 ${queue.total} 条。</p>
+    <h2 id="reports">待处理举报（${stats.openReports}）</h2>
+    <p class="dim small">按提交时间从早到晚，最多显示 ${OPEN_REPORTS_LIMIT} 条；举报只排队、不自动判定。</p>
+    ${reports.length ? reports.map((r) => reportCard(r, filters)).join('\n') : '<p class="dim">没有待处理举报。</p>'}
+    <h2>最近处理</h2>
+    ${recent.length ? `<ul class="list">${recent.map((a) => `<li class="row"><span class="t">${esc(Object.hasOwn(RECENT_LABEL, a.action) ? (RECENT_LABEL[a.action] ?? a.action) : a.action)} ${esc(targetLabel(a.target_type))} #${a.target_id}${a.actor_name ? ` · ${esc(a.actor_name)}` : ''}</span><span class="meta"><time datetime="${esc(a.created_at)}">${esc(fmt(a.created_at))}</time></span></li>`).join('\n')}</ul>` : '<p class="dim">（还没有处理记录）</p>'}
+    <form method="post" action="/admin/logout" class="actbar"><p><button class="btn" type="submit">退出登录</button></p></form>
+  </div>
+  <aside class="admin-side">
+    ${approvedHtml(approved, boardNames)}
+  </aside>
+</div>
 <p><a href="/">← 回主板</a></p>`;
 
   return adminHtml(page({ title: '待审队列 · 审核台', path: '/admin', noindex: true, body }));
@@ -486,16 +472,6 @@ export async function handleAction(env: Env, request: Request): Promise<Response
   const ipH = await ipHash(env.AUTH_SALT as string, clientIp(request, isProduction(env)), new Date().toISOString().slice(0, 10));
   const nowIso = new Date().toISOString();
   const op = form?.get('op') ?? '';
-
-  if (op === 'notice') {
-    const board = form?.get('board') ?? '';
-    const text = stripC0(form?.get('notice') ?? '').replace(/\r\n?/g, '\n').trim();
-    if (!BOARD.test(board) || [...text].length > NOTICE_MAX) {
-      return redirect(`/admin${buildQuery(filters, { e: 'bad' })}`);
-    }
-    await setBoardNotice(env.BBS_DB, board, text, nowIso, ipH, ADMIN_ACTOR_NAME);
-    return redirect(`/admin${buildQuery(filters, { done: 'notice', id: board })}`);
-  }
 
   if (op === 'post_flag') {
     const rawId = form?.get('id') ?? '';
