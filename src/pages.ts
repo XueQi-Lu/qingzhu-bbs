@@ -1,6 +1,6 @@
 import type { Board, Message, Thread, ThreadDetail, ThreadPage, ThreadSort } from './queries';
 import { threadUrl } from './queries';
-import { esc } from './render';
+import { ASSET_VERSION, esc } from './render';
 import { renderMarkdown } from './markdown';
 
 /** 服务器在边缘、读者在各地，所以时间一律显式标 UTC+8，不给「本地时间」这种含混说法。 */
@@ -195,9 +195,10 @@ function writeFormHtml(
     `<input type="hidden" name="_t" value="${write.ts}">`,
   ].join('');
   const widget = write.sitekey
-    ? `<div class="cf-turnstile" data-sitekey="${esc(write.sitekey)}" data-theme="dark" data-appearance="always"></div>
+    ? `<div class="turnstile-slot" data-turnstile data-sitekey="${esc(write.sitekey)}"></div>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`
     : '<p class="notice err">人机验证未配置。</p>';
+  const confirmTitle = form.intent === 'post' ? '确认发布' : '确认回复';
   const policy = '图片/链接/命中词先审；干净内容自动发布。';
   const imageField = write.mediaOpen
     ? `<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
@@ -214,12 +215,24 @@ ${form.intent === 'post' ? '<label>标题<input type="text" name="title" maxleng
 ${toolbarHtml()}
 <label>正文<textarea name="body" rows="8" maxlength="20000" placeholder="支持 Markdown；链接最多两个；颜文字可直接输入或用上面的按钮" required></textarea></label>
 ${imageField}
-${widget}
-<noscript><p class="dim">人机验证要跑 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。</p></noscript>
-<button type="submit">${esc(form.submit)}</button>
+<div class="confirm" data-confirm hidden>
+  <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">
+    <div class="confirm-bar" id="confirm-title">${confirmTitle}</div>
+    <div class="confirm-body">
+      <p>${form.intent === 'post' ? '主题会按规则审核或自动发布；发布后仍可编辑，编辑会重新进入待审。' : '回复会按规则审核或自动发布；发布后仍可编辑，编辑会重新进入待审。'}</p>
+      ${widget}
+      <div class="confirm-actions">
+        <button type="submit" class="btn" data-confirm-submit>确认提交</button>
+        <button type="button" class="btn" data-confirm-close>返回修改</button>
+      </div>
+    </div>
+  </div>
+</div>
+<noscript><p class="dim">确认弹窗和人机验证需要 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。</p></noscript>
+<button type="button" data-confirm-open>${esc(form.submit)}</button>
 <p class="dim small">全匿名：系统按浏览器 cookie 分配一个武侠风别名，同一浏览器稳定；没有昵称输入。${esc(policy)} 不会公开 IP 与设备信息。</p>
 </form>
-<script src="/assets/compose.js" defer></script>
+<script src="/assets/compose.js?v=${ASSET_VERSION}" defer></script>
 </details>`;
 }
 

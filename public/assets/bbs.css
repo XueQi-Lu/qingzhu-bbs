@@ -1326,3 +1326,34 @@ mark {
   user-select: none;
   pointer-events: none;
 }
+
+/* B4.12：发帖/回复的提交确认层 */
+.confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.8);
+}
+.confirm[hidden] { display: none; }
+.confirm-card {
+  width: min(100%, 34rem);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  background: var(--void);
+  border: 2px solid var(--paper);
+}
+.confirm-bar {
+  background: var(--paper);
+  color: var(--void);
+  padding: 0.45rem 0.9rem;
+  font-family: var(--display);
+  font-size: 0.9rem;
+  letter-spacing: 0.16em;
+}
+.confirm-body { padding: 1.1rem 1.2rem 1.3rem; }
+.confirm-body > :first-child { margin-top: 0; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.1rem; }
+.confirm [data-turnstile] { margin: 0.9rem 0; }

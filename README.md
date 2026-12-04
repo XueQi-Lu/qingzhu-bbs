@@ -172,6 +172,15 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.12 发帖/回复确认弹层（2026-12-04，本地）
+
+- **提交前确认**：表单的「提交」改成打开确认层；确认层里才出现 Turnstile，点「确认提交」后才真正 submit。发帖和回复共用同一个表单组件。
+- **Turnstile 懒渲染**：slot 不再用 `cf-turnstile` 自动渲染，改由 `compose.js` 在弹层打开时调用 `turnstile.render()`；token 仍在原 form 内提交。
+- **交互**：Esc、点遮罩、返回修改都会关闭；打开前先 `reportValidity()`。确认层没有引入新的内联脚本，仍是 `compose.js` 这一份自有 JS，并带 `?v=` 版本。
+- **回归**：`check:media` **79 / 0**（新增确认层/Turnstile 位置 3 条）、`check:local` 102 / 0、`check:security` 57 / 0、`check:injection` 43 / 0、`check:write` 135 / 0、`check:admin` 131 / 0、`check:reports` 125 / 0、`check:thread` 36 / 0；`check:lexicon` 61 未重跑。合计 **769**；`tsc` 干净。
+- **浏览器实测**：无头 Edge 点提交后弹层出现，Turnstile 测试 widget 渲染并生成 token；截图：[确认弹层](docs/assets/m-b4-12-confirm-866.png)。
+- **待推**：B4.10/B4.11/B4.12 都在本地，生产仍是 B4.9。
+
 ## B4.11 01 只铺内容区，顶底纯黑，页脚贴底（2026-12-04，本地）
 
 - **去掉的是顶栏斜纹**：删掉 `.top::before` 的 `repeating-linear-gradient`，logo 背后不再有斜杠。
@@ -477,7 +486,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.8 | 静态 CSS 加版本号，避免新 HTML 配旧缓存 | 完成（B4.9 一起推）。local 99；总 763 |
 | B4.9 | 32×32「竹」favicon（SVG+PNG）与图标版本号 | 完成（已推 72b7cc3）。local 102；总 766 |
 | B4.10 | 去跑马灯/01 图案、纯黑顶底、全站公告改为论坛状态 | 完成（B4.11 一起推）。local 102；总 766 |
-| B4.11 | 去 top 斜纹，01 只铺 main，页脚 flex 贴底 | 本地完成，未推。local 102；总 766 |
+| B4.11 | 去 top 斜纹，01 只铺 main，页脚 flex 贴底 | 完成（B4.12 一起推）。local 102；总 766 |
+| B4.12 | 发帖/回复确认弹层，Turnstile 移入并懒渲染 | 本地完成，未推。media 79；总 769 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

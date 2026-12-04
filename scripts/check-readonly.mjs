@@ -216,7 +216,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   console.log('\n无自有 JS 可读性');
   const srcs = [...r.body.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
   check('页面没有内联 script', !/<script(?![^>]*\bsrc=)/i.test(r.body));
-  check('外部 script 只来自 Turnstile 与本站工具栏', srcs.length > 0 && srcs.every((s) => s.startsWith('https://challenges.cloudflare.com/') || s === '/assets/compose.js'), srcs.join(' '));
+  check('外部 script 只来自 Turnstile 与本站工具栏', srcs.length > 0 && srcs.every((s) => s.startsWith('https://challenges.cloudflare.com/') || /^\/assets\/compose\.js(\?|$)/.test(s)), srcs.join(' '));
   check('正文在 HTML 里而不是运行时注入', r.body.includes('随便说两句'));
   check('回帖表单在页面里', r.body.includes('<textarea name="body"'));
   const idx = await get('/');

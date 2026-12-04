@@ -92,7 +92,7 @@ d1(`DELETE FROM posts WHERE id = 8400 OR title IN (${probeTitles}) OR author_has
 d1(`DELETE FROM replies WHERE body_md IN (${Object.values(T).map(q).join(',')}) OR author_hash IN (${probeAuthorHashes})`);
 // 种子楼主：作者 A，但 IP 用占位哈希，避免把 A 的 IP 窗口算进来。
 d1(`INSERT INTO posts (id, board_id, title, slug, body_md, author_name, author_hash, ip_hash, nick_hash, status, created_at, approved_at, views)
-    VALUES (8400, 'tea', ${q(T.seed)}, NULL, 'B45 种子正文。', ${q(aliasFor(A))}, ${q(idA)}, 'seed-op', NULL, 'approved', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 0)`);
+    VALUES (8400, 'xinfa', ${q(T.seed)}, NULL, 'B45 种子正文。', ${q(aliasFor(A))}, ${q(idA)}, 'seed-op', NULL, 'approved', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 0)`);
 
 // ---------------------------------------------------------------- 浏览量 + 楼主
 console.log('\n浏览量 / 楼主');
@@ -102,7 +102,7 @@ const g2 = await get('/post/8400');
 const v1 = d1('SELECT views FROM posts WHERE id = 8400')[0]?.views ?? -1;
 check('两次公开访问 +2 浏览', Number(v1) === Number(v0) + 2, `${v0} → ${v1}`);
 check('帖子页显示浏览数', g2.body.includes(`${v1} 阅`), `${v1}`);
-const board = await get('/b/tea');
+const board = await get('/b/xinfa?sort=hot');
 check('板块列表显示浏览数', board.body.includes(`${v1} 阅`), `${v1}`);
 check('帖子页有楼主标记', g2.body.includes('<span class="tag op">楼主</span>'));
 
