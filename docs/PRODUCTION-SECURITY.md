@@ -1,0 +1,223 @@
+# 小竹峰 BBS 生产安全与运维
+
+本文只写上线和运维要做的事。代码边界见 `src/config.ts`、`src/admin.ts`、`src/security.ts` 的头注释；B4.1 的审计结论见 [`docs/reports/B4.1-security-audit.md`](reports/B4.1-security-audit.md)。
+
+> 本仓库无法读取 Cloudflare 控制台。文档里的“确认”项必须由部署人逐条在控制台核对，不能仅凭代码存在就当作线上已生效。
+
+## 1. 本地环境
+
+1. 复制本地配置模板（`.dev.vars` 已被 Git 忽略，绝不能提交）：
+
+   ```bash
+   cp .dev.vars.example .dev.vars
+   ```
+
+2. 模板里的值只允许本地使用：
+   - `BBS_ENV=local`
+   - `AUTH_SALT=local-dev-only-insecure-salt`
+   - `ADMIN_KEY=local-only-admin-key-not-a-real-secret`
+   - Turnstile 官方 always-pass 测试密钥
+
+   这些值在 `BBS_ENV=production` 下会被门禁直接拒绝，网站只读、发帖与后台关闭。
+
+3. 起服务：
+
+   ```bash
+   npm run db:reset:local
+   npm run db:fixture:local
+   npm run dev            # 读取 .dev.vars
+   ```
+
+4. 本地审核台：`http://127.0.0.1:8787/admin`，口令取 `.dev.vars` 的 `ADMIN_KEY`。
+
+`wrangler.json` 只保留本地 D1/R2 绑定，不再保存任何密钥。生产变量和 Secrets 全部在 Cloudflare Pages 项目里配置。
+
+## 2. 生产变量与 Secrets 清单
+
+在 Pages 项目（Production 环境）配置：
+
+| 名称 | 类型 | 要求 |
+| --- | --- | --- |
+| `BBS_ENV` | 变量 | **必须精确为 `production`**；缺失、拼错、大小写不对都会关闭敏感入口 |
+| `AUTH_SALT` | Secret | ≥ 32 个可打印 ASCII 字符，随机；不能与 `ADMIN_KEY` 相同 |
+| `ADMIN_KEY` | Secret | ≥ 24 个可打印 ASCII 字符，随机；不能与 `AUTH_SALT` 相同 |
+| `TURNSTILE_SITEKEY` | 变量 | 正式站点密钥，`0x` 开头；测试密钥 `1x/2x/3x` 会被拒绝 |
+| `TURNSTILE_SECRET` | Secret | 正式 Secret，`0x` 开头；绝不能把测试密钥带上线 |
+
+生成示例（在本地终端执行，不要把输出贴进对话、提交或日志）：
+
+```bash
+openssl rand -base64 48
+openssl rand -base64 36
+```
+
+配置方式二选一：
+
+- 控制台：Pages 项目 → Settings → Environment variables（Production），Secret 类型用于 `AUTH_SALT`、`ADMIN_KEY`、`TURNSTILE_SECRET`。
+- CLI（按提示输入值）：
+
+  ```bash
+  npx wrangler pages secret put AUTH_SALT --project-name personal-bbs
+  npx wrangler pages secret put ADMIN_KEY --project-name personal-bbs
+  npx wrangler pages secret put TURNSTILE_SECRET --project-name personal-bbs
+  npx wrangler pages secret put BBS_ENV --project-name personal-bbs
+  npx wrangler pages secret put TURNSTILE_SITEKEY --project-name personal-bbs
+  npx wrangler pages secret list --project-name personal-bbs
+  ```
+
+注意：`BBS_ENV` 和站点密钥是公开/非敏感值，用 Secret 存只是省事；关键是值必须正确。修改变量后要重新部署一次才会生效。
+
+## 3. Turnstile 正式配置
+
+1. Cloudflare 控制台 → Turnstile → Add site。
+2. Hostname 只填 `bbs.luxueqi.cc.cd`（不要加通配符，除非确有预览域需求）。
+3. Widget 模式用 Managed；拿到 Site Key 和 Secret Key。
+4. 按上一节写入 `TURNSTILE_SITEKEY` / `TURNSTILE_SECRET`，重新部署。
+5. 验证：打开任意板块，表单底部应出现 Turnstile；提交一条测试主题，应进入待审。若仍显示“发言入口暂未开放”，说明门禁没通过，检查 `BBS_ENV`、两个 Turnstile 值是否都是 `0x` 正式密钥。
+
+Turnstile 的 siteverify 网络失败会按“未通过”处理，发帖关闭而不是放行。这是有意的失败关闭。
+
+## 4. D1 与 R2 绑定
+
+Pages 项目 → Settings → Functions → Bindings：
+
+| 绑定 | 类型 | 目标 |
+| --- | --- | --- |
+| `BBS_DB` | D1 database | 正式库（不要选 `bbs-local`） |
+| `BBS_MEDIA` | R2 bucket | `bbs-media`（正式桶） |
+
+检查：
+
+```bash
+npx wrangler d1 list
+npx wrangler r2 bucket list
+```
+
+绑定缺失时：
+
+- 缺 `BBS_DB`：页面会报错，不能上线。
+- 缺 `BBS_MEDIA`：文字帖可用，图片上传入口关闭；`/img` 一律 404。
+
+`wrangler.json` 里的 D1 `database_id` 是全零占位，只服务本地；生产以控制台绑定为准。
+
+## 5. 发帖入口的关闭与恢复
+
+只想临时停止发言（读帖不受影响）：
+
+- 把 `BBS_ENV` 改成非 `local`/`production` 的值（例如 `maintenance`），或删除 `TURNSTILE_SECRET`，重新部署。
+- 结果：板块页仍 200，发帖表单消失；`POST /submit` 返回 503；举报/删帖也关闭（它们依赖 `AUTH_SALT` 门禁）。
+- 审核台是否关闭取决于 `ADMIN_KEY` 和 `AUTH_SALT`：AUTH_SALT 缺失会同时关掉后台登录限流所需的盐，所以后台也会 503。
+
+恢复：把 `BBS_ENV` 和 Turnstile 值改回正确值，重新部署。不要用“放宽校验”或“跳过 Turnstile”来恢复。
+
+## 6. 管理员口令轮换
+
+1. 生成新的强随机值。
+2. `npx wrangler pages secret put ADMIN_KEY --project-name personal-bbs`。
+3. 重新部署。
+4. 旧会话立即失效（cookie 是 `过期时刻.HMAC(ADMIN_KEY, ...)`，换密钥后签名不再匹配）；所有设备需重新登录。
+
+轮换不影响访客身份、帖子归属或举报；只影响审核台会话。轮换后检查 `/admin` 不再返回 503，并用新口令登录一次。
+
+## 7. Cookie 与匿名身份密钥轮换
+
+`AUTH_SALT` 同时用于：
+
+- 访客 cookie `bbs_vid` 的 HMAC 签名；
+- `author_hash`（作者删自己帖子的凭据）；
+- 按天滚动的 IP 哈希；
+- 审核台登录失败限流的 IP 哈希。
+
+轮换 `AUTH_SALT` 的后果：
+
+- 所有旧 `bbs_vid` 签名失效，访客会被当成新访客（新别名、新额度桶）。
+- 旧帖的 `author_hash` 是按旧盐算的，作者**无法再删除旧帖**；只能由管理员处理。
+- 现有 `ip_hash` / `report.ip_hash` 与新盐不再对应，历史计数不会迁移。
+- 审核台登录限流窗口重新开始。
+
+因此：只在疑似泄露或明确要求时轮换；轮换前先备份 D1。不要把 `AUTH_SALT` 和 `ADMIN_KEY` 设成同一个值。
+
+Cookie 属性：
+
+- `bbs_vid`：`Path=/`、`HttpOnly`、`SameSite=Lax`、一年；生产强制 `Secure`。
+- `bbs_admin`：`Path=/admin`、`HttpOnly`、`SameSite=Strict`、8 小时；生产强制 `Secure`，前台和 `/submit` 收不到。
+
+## 8. 数据库备份与恢复
+
+D1 备份（只读导出，不修改线上）：
+
+```bash
+mkdir -p backups
+npx wrangler d1 export bbs --remote --output=backups/bbs-$(date +%Y%m%d-%H%M).sql
+```
+
+恢复演练顺序：
+
+1. 先导出当前库，确认备份文件非空、包含 `CREATE TABLE` 与数据。
+2. 在**新库或本地库**导入验证，不要直接覆盖生产：
+
+   ```bash
+   npx wrangler d1 create bbs-restore-test
+   npx wrangler d1 execute bbs-restore-test --remote --file=backups/bbs-YYYYMMDD.sql
+   ```
+
+3. 核对表数量、帖子数、最近时间戳、附件元数据。
+4. 确认无误后再决定是否切换绑定；切换前再导出一次当前生产库。
+
+R2 图片备份：
+
+- 对象 key 在 D1 的 `attachments.r2_key`。可用 `rclone`（S3 兼容 endpoint）同步整个桶，或按 key 逐个 `wrangler r2 object get`。
+- 恢复时把对象写回 `bbs-media`，保持 key 不变；D1 的附件行不存原始文件名，只存 key/MIME/字节数。
+- 不要只备份 D1：没有 R2 对象，图片会 404。
+
+## 9. 图片缓存与删除
+
+- 公开图 `/img/<id>` 现在返回 `Cache-Control: no-store`。删帖/驳回后，下一次请求就会 404，不再有 5 分钟的 HTTP 缓存副本。
+- 已经下载到浏览器内存/磁盘的副本无法远程收回；这是客户端行为，不属于服务端缓存。
+- 删除内容只改 D1 状态，不立即删除 R2 对象；对象会暂时占存储。当前没有自动 GC。需要清理时，按 `attachments` 与 R2 列表对账，先导出列表、再人工确认后删除；不要直接清空桶。
+- 审核图 `/admin/image/<id>` 一直是 `no-store`，且现在同时要求审核台开放 + 有效会话。
+
+## 10. 常见状态码排查
+
+| 状态 | 常见原因 | 处理 |
+| --- | --- | --- |
+| 401 | `/admin` 未登录、cookie 过期、签名不对、口令错 | 重新登录；检查 `ADMIN_KEY` 是否轮换；确认系统时间正确 |
+| 403 | 跨站 Origin/Referer、删别人的帖、举报目标不可见 | 从本站表单操作；确认 `bbs_vid` 仍是原作者；不要手改 Origin |
+| 503 | `BBS_ENV` 缺失/未知、密钥缺失/占位/本地默认值、Turnstile 配置不合格 | 查 Pages 环境变量；生产必须是 `production` + 正式 0x 密钥；读日志里的 `admin closed` / `writes closed` 标签（不含密钥原文） |
+| 413 | 表单或图片超过上限（urlencoded 256 KB / multipart 4 MB / 单图 2 MB） | 缩小图片或正文；不要截断后重发 |
+| 415 | Content-Type 不是 urlencoded / multipart | 用页面表单；不要用 JSON 提交 |
+| 429 | 登录失败 5 次 / 15 分钟 | 等待窗口过去；确认不是共享出口 IP 被牵连 |
+| 404（图片） | 目标未过审、已删/驳回、附件不存在、R2 对象缺失 | 查 D1 状态与 `attachments.r2_key`；不要向访客解释具体原因 |
+
+## 11. 上线前检查清单
+
+- [ ] 当前提交 SHA 已记录，工作区干净。
+- [ ] `.dev.vars` 未提交；仓库 `git grep` 不到真实密钥。
+- [ ] `BBS_ENV=production`，拼写精确。
+- [ ] `AUTH_SALT`、`ADMIN_KEY` 为强随机、互相独立、长度达标。
+- [ ] Turnstile 使用正式 `0x` 密钥；测试密钥没有上线。
+- [ ] Pages 项目绑定正式 D1 `BBS_DB` 与 R2 `BBS_MEDIA`。
+- [ ] 自定义域 `bbs.luxueqi.cc.cd` 已生效，HTTPS 正常。
+- [ ] 生产库迁移状态已核对；没有重复执行非幂等迁移。
+- [ ] 前台读帖、板块、帖子、RSS、sitemap 正常。
+- [ ] 发帖表单出现 Turnstile；提交后进待审；干净纯文本回复自动放行。
+- [ ] `/admin` 未登录 401、错误口令限流、登录后能看到队列。
+- [ ] 未过审图片 `/img` 404；审核图需要会话。
+- [ ] 公开图响应 `Cache-Control: no-store`。
+- [ ] 生产 `bbs_admin` cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`。
+- [ ] 安全响应头（CSP、nosniff、Referrer-Policy、frame-ancestors）在 Functions 和静态资源上都存在。
+- [ ] 已做一次 D1 导出备份，并验证备份可读。
+- [ ] 建议：在 `/admin*` 前加 Cloudflare Access 或 WAF 速率限制，作为口令之外的第二道门。
+
+## 12. 数据库迁移管理（待落地）
+
+现状：迁移按 `0001…0007` 顺序执行，没有 `schema_migrations` 记录表；`0003/0004/0005/0006` 含 `ALTER TABLE ADD COLUMN`，重复执行会报 `duplicate column name`。因此 **不要重跑 `db:migrate:remote`**。
+
+本阶段不修改生产库结构，也不执行远端迁移。建议的最小方案（下一阶段实施）：
+
+1. 新增 `migrations/0008_migrations_ledger.sql`：`schema_migrations(name TEXT PRIMARY KEY, checksum TEXT, applied_at TEXT)`。
+2. 新增 `scripts/migrate.mjs`：按文件名排序，跳过已记录项；执行前比对 checksum；只允许事务内单文件执行。
+3. 首个记录写入前，先在生产库只读核对当前已存在的表/列，把 0001–0007 标记为已应用（不重放 SQL）。
+4. 任何新迁移先在本地 `db:reset:local` + 全部受影响套件通过，再走人工审批。
+
+生产迁移状态**无法从仓库推断**。部署人需在控制台/D1 查询确认；在确认前把 `db:migrate:remote` 视为不可用命令。
