@@ -280,6 +280,25 @@ function logStmt(
     .bind(action, targetType, targetId, actorName, reason, nowIso, ipH);
 }
 
+/** 紧跟状态 UPDATE 的审计：只有该 UPDATE 真的改了行才落库。 */
+function changedLogStmt(
+  db: D1Database,
+  action: string,
+  targetType: string,
+  targetId: number,
+  nowIso: string,
+  ipH: string | null,
+  actorName = '',
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+       SELECT ?1, ?2, ?3, 'admin', ?4, '', ?5, ?6
+        WHERE changes() > 0`,
+    )
+    .bind(action, targetType, targetId, actorName, nowIso, ipH);
+}
+
 /**
  * 举报的三种收口：
  *   · report_handle / report_dismiss：只改举报状态，内容不动；
@@ -415,7 +434,7 @@ export async function moderate(
             }`,
         )
         .bind(nowIso, status, id);
-  const stmts = [update];
+  const stmts = [update, changedLogStmt(db, action, kind, id, nowIso, ipH, actorName)];
   if (deletingPost) {
     stmts.push(
       db
@@ -438,7 +457,6 @@ export async function moderate(
       ).bind(id),
     );
   }
-  stmts.push(logStmt(db, action, kind, id, '', nowIso, ipH, actorName));
   await db.batch(stmts);
 }
 

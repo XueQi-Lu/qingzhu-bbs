@@ -151,9 +151,9 @@ d1(`DELETE FROM posts WHERE status='pending'`);
 d1(`DELETE FROM replies WHERE status='pending'`);
 d1(`DELETE FROM reports`);
 d1(`DELETE FROM mod_log`);
-d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8915`);
-d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8915`);
-d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8915`);
+d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8930`);
+d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8930`);
+d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8930`);
 // 一条已过审的楼，专门用来挂回复（/submit 只接受往 approved 帖子回帖）。ip_hash 给的是占位桶，
 // 用 198.51.100.21——不在提交场景里，免得这条预置行混进某个来源的额度计数。
 d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, status, created_at, reply_count, ip_hash)
@@ -529,6 +529,10 @@ console.log('\n待审回复的父帖边界');
     orphanApproved: 'B59父帖已审回复',
     normalPost: 'B59正常父帖',
     normalPending: 'B59正常待审回复',
+    invalidPost: 'B59已删除父帖',
+    invalidReply: 'B59失效父帖待审回复',
+    concurrentPost: 'B59并发审核父帖',
+    concurrentReply: 'B59并发审核回复',
   };
   d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
       VALUES (8900, 'tea', ${q(T59.deletePost)}, 'B59 待删父帖', 'B59父帖作者', 'b59-seed', 'pending', '2026-12-01T00:00:00.000Z', NULL, 2, '2026-12-01T00:00:02.000Z')`);
@@ -537,11 +541,18 @@ console.log('\n待审回复的父帖边界');
   d1(`INSERT INTO replies (id, post_id, body_md, author_name, ip_hash, status, created_at, approved_at)
       VALUES (8901, 8900, ${q(T59.orphanPending)}, 'B59待审回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL),
              (8902, 8900, ${q(T59.orphanApproved)}, 'B59已审回复者', 'b59-seed', 'approved', '2026-12-01T00:00:02.000Z', '2026-12-01T00:00:02.000Z'),
-             (8911, 8910, ${q(T59.normalPending)}, 'B59正常回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL)`);
+             (8911, 8910, ${q(T59.normalPending)}, 'B59正常回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL),
+             (8912, 8910, ${q(T59.concurrentReply)}, 'B59正常并发回复者', 'b59-seed', 'pending', '2026-12-01T00:00:03.000Z', NULL)`);
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8920, 'tea', ${q(T59.invalidPost)}, 'B59 已删除父帖', 'B59失效作者', 'b59-seed', 'deleted', '2026-12-01T00:00:00.000Z', NULL),
+             (8922, 'tea', ${q(T59.concurrentPost)}, 'B59 并发审核父帖', 'B59并发作者', 'b59-seed', 'pending', '2026-12-01T00:00:00.000Z', NULL)`);
+  d1(`INSERT INTO replies (id, post_id, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8921, 8920, ${q(T59.invalidReply)}, 'B59失效回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL)`);
 
   const before = await get('/admin?level=0', admin, ipOf(12));
   check('待审回复要求父帖 approved：正常父帖下的待审回复可见', before.body.includes(T59.normalPending), '');
   check('父帖未审时其待审回复不进入队列', !before.body.includes(T59.orphanPending), '');
+  check('父帖已删除但回复仍 pending 时也不进入队列', !before.body.includes(T59.invalidReply), '');
   check('待删父帖本身仍在待审队列', before.body.includes(T59.deletePost), '');
 
   const del = await post('/admin', { kind: 'post', id: '8900', action: 'delete', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
@@ -564,10 +575,35 @@ console.log('\n待审回复的父帖边界');
   check('正常回复放行后状态 approved', d1(`SELECT status FROM replies WHERE id=8911`)[0]?.status === 'approved');
   check('正常回复放行后父帖计数结算', d1(`SELECT reply_count FROM posts WHERE id=8910`)[0]?.reply_count === 1);
 
+  // 真正的异常数据：父帖已 deleted，回复本身仍是 pending（不是级联后的 deleted）。
+  const approveInvalid = await post('/admin', { kind: 'reply', id: '8921', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('父帖已删除但回复仍 pending：审核请求有回执', approveInvalid.status === 303 && approveInvalid.done === 'approve', `${approveInvalid.status}`);
+  check('父帖已删除但回复仍 pending：不得被放行', d1(`SELECT status FROM replies WHERE id=8921`)[0]?.status === 'pending');
+  check('父帖已删除但回复仍 pending：不写 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8921`)[0]?.n === 0);
+
+  // 同一 pending 主题并发两次通过：状态只转换一次，成功审计只出现一次。
+  const twoPostApprovals = await Promise.all([
+    post('/admin', { kind: 'post', id: '8922', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+    post('/admin', { kind: 'post', id: '8922', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+  ]);
+  check('并发审核同一主题：两个请求都有回执', twoPostApprovals.every((r) => r.status === 303 && r.done === 'approve'), JSON.stringify(twoPostApprovals.map((r) => `${r.status}/${r.done}`)));
+  check('并发审核同一主题：最终 approved', d1(`SELECT status FROM posts WHERE id=8922`)[0]?.status === 'approved');
+  check('并发审核同一主题：只有一条 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=8922`)[0]?.n === 1);
+
+  // 同一 pending 回复并发通过：计数只按已审回复结算，成功审计只一条。
+  const twoReplyApprovals = await Promise.all([
+    post('/admin', { kind: 'reply', id: '8912', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+    post('/admin', { kind: 'reply', id: '8912', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE }),
+  ]);
+  check('并发审核同一回复：两个请求都有回执', twoReplyApprovals.every((r) => r.status === 303 && r.done === 'approve'), JSON.stringify(twoReplyApprovals.map((r) => `${r.status}/${r.done}`)));
+  check('并发审核同一回复：最终 approved', d1(`SELECT status FROM replies WHERE id=8912`)[0]?.status === 'approved');
+  check('并发审核同一回复：只有一条 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8912`)[0]?.n === 1);
+  check('并发审核同一回复：父帖计数不重复结算', d1(`SELECT reply_count FROM posts WHERE id=8910`)[0]?.reply_count === 2);
+
   // 清场，避免影响后续“队列收敛”断言。
-  d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8915`);
-  d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8915`);
-  d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8915`);
+  d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8930`);
+  d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8930`);
+  d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8930`);
 }
 
 // ---------------------------------------------------------------- 收尾

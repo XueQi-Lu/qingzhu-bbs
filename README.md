@@ -241,9 +241,10 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - 待审回复查询要求父帖 `approved`，父帖删除/未审时回复不进入审核队列。
 - 审核台删除主题时同批软删除所属 `pending`/`approved` 回复，`reply_count=0`、`last_reply_at=NULL`。
 - 父帖失效的回复不能通过审核放行；审核动作只在目标真实更新时写成功日志。
-- 新增专项测试后 `check:admin` 本地 D1 为 **185 / 0**。
+- 同一 pending 主题/回复并发审核只产生一次状态转换和一条成功审计；回复计数不重复结算。
+- 新增专项测试后 `check:admin` 本地 D1 为 **196 / 0**。
 
-**测试口径**：本轮实际执行 `check:admin` **185 / 0** 和 `tsc`；B5.8 实际执行 `check:admin-identity` **65 / 0**；`check:admin-content` **82 / 0**、`check:reports` 125 / 0 等为之前本地结果，未在 B5.9 重跑。`check:injection` 43、`check:lexicon` 61 未重跑。以上均为本地 D1，不是生产实测。
+**测试口径**：本轮实际执行 `check:admin` **196 / 0** 和 `tsc`；B5.8 实际执行 `check:admin-identity` **65 / 0**；`check:admin-content` **82 / 0**、`check:reports` 125 / 0 等为之前本地结果，未在 B5.9 重跑。`check:injection` 43、`check:lexicon` 61 未重跑。以上均为本地 D1，不是生产实测。
 
 **状态**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`，**PR 未合并**。Cloudflare Pages PR 预览已部署成功；**Production Pages 未部署新版本**。生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
 
@@ -601,7 +602,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 82 |
 | B5.7 | 个性化公开页 `private, no-store` + `Vary: Cookie` | 已推分支并进入 PR #1；未合并。 |
 | B5.8 | 站长/访客作者/匿名三类缓存响应头专项 | 已推分支并进入 PR #1；未合并。identity 65 |
-| B5.9 | 待审回复父帖边界、审核删帖软删回复、无变更不记成功日志 | 已推分支并进入 PR #1；未合并。admin 185 |
+| B5.9 | 待审回复父帖边界、审核删帖软删回复、无变更不记成功日志 | 已推分支并进入 PR #1；未合并。admin 196 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。
