@@ -117,7 +117,7 @@ npx wrangler r2 bucket list
 1. 生成新的强随机值。
 2. `npx wrangler pages secret put ADMIN_KEY --project-name personal-bbs`。
 3. 重新部署。
-4. 旧会话立即失效（cookie 是 `过期时刻.HMAC(ADMIN_KEY, ...)`，换密钥后签名不再匹配）；所有设备需重新登录。
+4. 旧会话立即失效（cookie 是 `session_id.exp.HMAC(ADMIN_KEY, 'admin|session_id|exp')`，换密钥后签名不再匹配；服务端也不会再认旧会话签名）；所有设备需重新登录。
 
 轮换不影响访客身份、帖子归属或举报；只影响审核台会话。轮换后检查 `/admin` 不再返回 503，并用新口令登录一次。
 
@@ -142,8 +142,15 @@ npx wrangler r2 bucket list
 Cookie 属性：
 
 - `bbs_vid`：`Path=/`、`HttpOnly`、`SameSite=Lax`、一年；生产强制 `Secure`。
-- `bbs_admin`：`Path=/admin`、`HttpOnly`、`SameSite=Strict`、8 小时；生产强制 `Secure`，前台和 `/submit` 收不到。
-- `bbs_owner`：审核台登录时额外下发，`Path=/`、`HttpOnly`、`SameSite=Lax`、8 小时；生产强制 `Secure`。它只允许以 `Lu Xueqi` 在公开页发主题/回复（`/owner/submit`），不是审核台会话；退出或轮换 `ADMIN_KEY` 即失效。被窃取的最坏影响是冒名站长发文，不是进入后台。
+- `bbs_admin`：`Path=/admin`、`HttpOnly`、`SameSite=Strict`、8 小时；生产强制 `Secure`，前台和 `/submit` 收不到。签名为 `session_id.exp.mac`，服务端还要查 `admin_sessions` 是否过期/撤销。
+- `bbs_owner`：**不再在登录时自动下发**；必须在审核台开启站长身份后才发，`Path=/`、`HttpOnly`、`SameSite=Lax`、随当前会话过期；生产强制 `Secure`。签名为 `session_id.exp.mac`，且服务端要求同一会话 `owner_mode=1`；关闭身份、退出、会话过期或轮换 `ADMIN_KEY` 后旧 cookie 立即失效。它只允许以 `Lu Xueqi` 在公开页发主题/回复（`/owner/submit`），不是审核台会话。
+
+管理员会话：
+
+- `admin_sessions` 只存 `session_id`、创建/过期/撤销时间、`owner_mode` 和 `ip_hash`；不存原始 IP，不存 cookie/口令。
+- 登录建立新会话，后台权限立即可用；公开页默认仍是匿名。
+- 退出会把当前行写 `revoked_at` 并清对应 cookie；复制旧 cookie 不能继续访问。
+- 服务器重启或浏览器删 cookie 都不是失效依据，只有服务端会话状态算数。
 
 ## 8. 数据库备份与恢复
 
@@ -207,21 +214,31 @@ R2 图片备份：
 - [ ] `/admin` 未登录 401、错误口令限流、登录后能看到队列。
 - [ ] 未过审图片 `/img` 404；审核图需要会话。
 - [ ] 公开图响应 `Cache-Control: no-store`。
-- [ ] 生产 `bbs_admin` cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`。
+- [ ] 生产 `bbs_admin` cookie 带 `Secure; HttpOnly; SameSite=Strict; Path=/admin`，且退出后服务端会话已 `revoked_at`。
+- [ ] 生产 `bbs_owner` 只在开启站长身份后下发；关闭/退出后旧 cookie 不再切换公开表单。
 - [ ] 安全响应头（CSP、nosniff、Referrer-Policy、frame-ancestors）在 Functions 和静态资源上都存在。
 - [ ] 已做一次 D1 导出备份，并验证备份可读。
 - [ ] 建议：在 `/admin*` 前加 Cloudflare Access 或 WAF 速率限制，作为口令之外的第二道门。
 
 ## 12. 数据库迁移管理
 
-现状（2026-12-04 只读核对）：生产 D1 `bbs` 在 APAC，账本 `d1_migrations` **10 条**（`0001–0010` 全部应用）。`0003–0006` 的 `ALTER` 已执行，不能重跑；`0009_short_board_notices.sql`、`0010_thread_features.sql` 已应用，`posts.views`/`posts.edited_at`、`replies.edited_at`/`replies.parent_reply_id` 已核对存在。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产；其产物已移到 `migrations-local/`，不能再放回 `migrations/`，否则 `wrangler d1 migrations list bbs --remote` 会把它列为待应用迁移。当前该命令输出 `No migrations to apply!`。
+现状（2026-12-05）：生产 D1 `bbs` 在 APAC，账本 `d1_migrations` **10 条**（`0001–0010` 全部应用）。`0003–0006` 的 `ALTER` 已执行，不能重跑；`0009_short_board_notices.sql`、`0010_thread_features.sql` 已应用，`posts.views`/`posts.edited_at`、`replies.edited_at`/`replies.parent_reply_id` 已核对存在。`0004_import_logs.sql` 是被 Git 忽略的本地数据导入，**没有**应用到生产；其产物已移到 `migrations-local/`，不能再放回 `migrations/`，否则 Wrangler 会把它列为待应用迁移。B4.16 对账时远端输出 `No migrations to apply!`；仓库加入 B5 的 `0011`/`0012` 后，未部署前远端会显示这两条待应用，属预期。
 
-Wrangler 自带 `d1_migrations` 账本，生产迁移状态以它为准；本仓库不另建 `schema_migrations`，也不要新增 `0008_migrations_ledger.sql`——`0008` 已被 `0008_auto_topic_notice.sql` 占用，该草案作废。下一个可用编号是 `0011`。`db:migrate:remote` 已改为直接失败的保护命令；生产只走现有账本流程，不要手工重放 SQL。
+B5 在仓库新增了两条迁移，**只在本地 D1 应用，生产尚未应用**：
+
+- `0011_admin_identity.sql`：加 `posts.author_role`/`replies.author_role`，并从 `mod_log` 的 owner 日志回填历史站长内容。
+- `0012_admin_sessions.sql`：建 `admin_sessions`，给 `mod_log` 加 `actor_name`。
+
+部署 B5 时必须按 `0011` → `0012` 顺序应用，并在应用前确认 `wrangler d1 migrations list bbs --remote` 的待应用列表只有这两条；不得跳过、重放或手工执行 `0003–0006` 的 `ALTER`。
+
+Wrangler 自带 `d1_migrations` 账本，生产迁移状态以它为准；本仓库不另建 `schema_migrations`，也不要新增 `0008_migrations_ledger.sql`——`0008` 已被 `0008_auto_topic_notice.sql` 占用，该草案作废。下一个可用编号是 `0013`。`db:migrate:remote` 已改为直接失败的保护命令；生产只走现有账本流程，不要手工重放 SQL。
 
 新增迁移的流程：
 
-1. 新文件按 `0011_*.sql` 递增命名，只追加，不改已应用的 `0001–0010`。
-2. 先在本地 `db:reset:local`，跑通受影响套件；应用前运行 `wrangler d1 migrations list bbs --remote`，确认没有 `0004_import_logs.sql` 之类的待应用项。
+1. 新文件按 `0013_*.sql` 递增命名，只追加，不改已应用的 `0001–0012`。
+2. 先在本地 `db:reset:local`，跑通受影响套件；应用前运行 `wrangler d1 migrations list bbs --remote`，确认待应用项符合预期（当前若未部署 B5，只会看到 `0011`/`0012`）。
 3. 再按账本流程应用到远端；应用后只读核对 `d1_migrations` 末尾记录与关键表/列，不要在控制台盲跑 SQL。
+
+本阶段不修改生产库结构，也不执行远端迁移。
 
 本阶段不修改生产库结构，也不执行远端迁移。

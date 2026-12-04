@@ -1,0 +1,103 @@
+# B5 管理员身份与内容管理体系报告
+
+日期：2026-12-05
+范围：`personal-bbs` 本地实现与本地 D1 验收。
+状态：**本地完成，未推送、未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
+
+## 1. 迁移
+
+### `0011_admin_identity.sql`
+
+- `posts`、`replies` 增加 `author_role TEXT NOT NULL DEFAULT 'visitor'`，只允许 `visitor|owner`。
+- 按 `mod_log` 的 `owner_publish`/`owner_reply` 回填历史站长内容：
+  - 对应行改 `author_role='owner'`；
+  - 统一 `author_name='Lu Xueqi'`、`author_hash='owner'`。
+- 只有作者名字相同、没有 owner 日志的内容不认定为站长。
+- 新增角色索引，供后台内容筛选使用。
+
+### `0012_admin_sessions.sql`
+
+- 新增 `admin_sessions`：`session_id`、`created_at`、`expires_at`、`revoked_at`、`owner_mode`、`ip_hash`。
+- `mod_log` 增加 `actor_name`。
+- 不存原始 IP，不存 cookie、口令或 Secret。
+
+## 2. 身份与权限架构
+
+- **普通访客**：继续 `bbs_vid` 签名 cookie → `author_hash` → 武侠别名；提交时服务端固定写 `author_role='visitor'`，忽略客户端传来的角色/名字/哈希。
+- **管理员后台**：`bbs_admin` 只带 `session_id.exp.mac`，`Path=/admin`；服务端查询 `admin_sessions`，同时校验签名、cookie 过期、数据库过期和 `revoked_at`。
+- **公开站长身份**：`bbs_owner` 只在 `/admin` 开启身份后下发；服务端要求同一会话 `owner_mode=1`。关闭身份、退出、过期或轮换 `ADMIN_KEY` 后旧 cookie 失效。
+- **登录默认匿名**：登录只发 `bbs_admin`；公开页仍是普通匿名表单。后台权限与公开身份互不影响。
+- **`OWNER_HASH`**：只作为站长内容标记，不参与登录、权限或后台门禁。
+
+## 3. 内容管理
+
+- `/admin/content` 查询全部已发布帖子/回复，支持：
+  - 主题/回复；
+  - 板块；
+  - 作者身份（visitor/owner）；
+  - 日期范围；
+  - 标题/正文/作者关键词；
+  - 30 条/页分页。
+- 帖子：编辑标题/正文、删除、置顶/取消、加精/取消。
+- 回复：编辑/删除，显示所在帖子、作者、楼层与引用；删除后结算 `reply_count`/`last_reply_at`。
+- 删除帖子会软删其回复；`/img` 因目标不再 approved 返回 404，附件不会通过公开路径泄漏。
+- 管理员编辑保持 `approved`，重新清洗并扫描词表；只改内容/标记，不改原作者姓名、哈希、角色。
+- 站长可以后台选开放板块发主题；公开站长表单可回复自己的或其他人的已发布主题，固定署名、无 Turnstile、无访客额度桶。
+
+## 4. 审计
+
+`mod_log` 继续作为唯一操作日志，新增 `actor_name`。记录：
+
+- `approve` / `reject` / `delete`
+- `edit` / `owner_edit` / `owner_delete`
+- `pin` / `unpin` / `feature` / `unfeature`
+- `owner_publish` / `owner_reply`
+- `notice`
+- `login` / `login_fail` / `logout`
+- `identity_enable` / `identity_disable`
+- 原有访客 `author` 与 `system` 日志语义不变
+
+`/admin/log` 显示最近 100 条，含操作者、目标、时间、原因和 IP 哈希前 16 位。
+
+## 5. 匿名兼容
+
+- 未登录仍可读、发帖、回复、举报、编辑/删除自己的内容。
+- 别名仍由 `bbs_vid` 稳定分配；普通访客看不到彼此真实身份。
+- 访客表单里 `author_role=owner`、`author_hash=owner`、`author_name=Lu Xueqi` 等字段全部被忽略。
+- 原有 `/submit`、`/edit`、`/delete`、`/report` 路径未改。
+
+## 6. 验收结果（本地 D1）
+
+- 从空库 `npm run db:reset:local` 成功应用 `0001–0012`。
+- `npm run typecheck`：通过。
+- `check:admin`：**169 / 0**
+- `check:admin-content`：**54 / 0**
+- `check:admin-identity`：**56 / 0**
+- `check:local`：104 / 0
+- `check:write`：135 / 0
+- `check:security`：57 / 0
+- `check:thread`：36 / 0
+- `check:reports`：125 / 0
+- `check:media`：79 / 0
+- `check:injection` 43、`check:lexicon` 61 本轮未重跑（未改对应模块）。
+
+专项覆盖包括：0011 历史回填、登录默认匿名、会话落库、身份开关、关闭后旧 cookie 失效、退出撤销、过期会话、角色字段伪造、站长回复他人主题、内容全量分页/筛选、编辑保持作者、删除计数、附件不可见、跨源拒绝和 `actor_name`。
+
+## 7. 已知问题与暂缓
+
+1. `admin_sessions` 没有自动清理任务；过期/撤销行会保留，当前规模可接受。
+2. 没有“踢掉其他设备/查看会话列表”的后台 UI；退出只撤销当前会话。
+3. 后台内容列表只列 `approved`；`rejected`/`deleted` 通过审计日志追溯，未做恢复功能。
+4. R2 孤儿对象自动清理仍暂缓；删除内容后 `/img` 已不可访问，但 R2 字节不自动删。
+5. 管理员公开表单仍不支持图片（沿用 B4.16 边界）。
+6. 生产未部署 B5：生产管理员真实登录、生产身份开关、生产 D1 迁移仍待部署阶段验收。
+7. 本地 dev 的 D1 偶发 `fetch failed`/internal error 是工具链瞬时失败，重跑即过；测试脚本已按真实现象保留，不做吞错。
+
+## 8. 部署前步骤（未执行）
+
+1. 确认 `wrangler d1 migrations list bbs --remote` 只有 `0011`/`0012` 待应用。
+2. 经明确授权后按顺序应用 `0011` → `0012`。
+3. 部署代码；用生产 `ADMIN_KEY` 登录一次，确认默认匿名。
+4. 开启站长身份，发一条测试主题/回复，确认 `[站长]` 与审计。
+5. 关闭身份、退出，再用旧 cookie 验证 401/匿名。
+6. 检查 `/admin/content`、`/admin/log` 与 D1 账本。

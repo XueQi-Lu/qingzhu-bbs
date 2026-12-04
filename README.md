@@ -4,6 +4,8 @@
 和作品集 `personal-site`（www.luxueqi.cc.cd）是两个独立仓库、两个独立 Pages 项目：作品集保持「零后端、零外部请求」，写数据的复杂度全部关在这个子域里。
 
 > **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
+>
+> **B5 本地状态（2026-12-05）**：B5.1–B5.5 已在本地完成并提交，**未推送、未部署**；新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`）。线上代码与资源仍以上方 B4.16 状态为准。
 
 ## 规则怎么定的
 
@@ -151,6 +153,8 @@ npm run check:write                  # 写入与限流断言，会自己播种 4
 npm run check:lexicon                # 匹配器断言 + 扫描 CPU 实测（不碰 HTTP，node 直接 import）
 npm run lexicon:check                # 产物漂移检查：三份 lexicon/*.txt 与 src/lexicon-data.ts 是否还一致
 npm run check:admin                  # 审核台断言，会自己播种待审行、处理完再收口
+npm run check:admin-content          # 全站内容管理：筛选/分页/编辑/删除/置顶/加精
+npm run check:admin-identity         # 0011 回填 / 默认匿名 / 身份开关 / 会话撤销 / 审计
 npm run check:reports                # 举报 / 删帖 / 免责断言；自己播种并登录审核台
 npm run check:media                  # 图片 / EXIF 剥离 / 图路由 / 工具栏 / 回帖自动放行
 npm run check:thread                 # 浏览量 / 楼主 / 引用层级 / 作者编辑
@@ -176,16 +180,49 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 ## B4.16 站长全站发帖/回复（2026-12-04，已上线）
 
-- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。
+- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。**B5.3 已改为登录默认匿名，`bbs_owner` 只在手动开启站长身份后下发；本节保留 B4.16 当时行为。**
 - **公开页站长表单**：`buildWriteCtx` 验证 `bbs_owner` 后，任意开放板块/帖子出现站长版表单，固定署名、无 Turnstile、直接 approved；主题可勾置顶/精华，回复支持引用/层级。表单提交到 `/owner/submit`，访客仍走原 `/submit` + Turnstile + 匿名别名。
 - **边界**：只读板块（藏经阁）仍不可发；回复目标必须 approved 且板块开放；访客的 `bbs_owner` 不存在时 `/owner/submit` 返回 401；写 `mod_log(owner_publish/owner_reply)`。
 - **回归**：`check:admin` **153 / 0**（登录双 cookie、站长分区发帖/回复、置顶/精华、无 Turnstile、访客越权拒绝等 14 条）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **793**；`tsc` 干净。
 - **状态**：代码已合并（`main 7282cb7`），随 Pages `1994c83e` 上线；本阶段无新增迁移。
 
+## B5 管理员身份与完整内容管理（2026-12-05，本地）
+
+### B5.1 身份模型
+
+- **数据库**：`0011_admin_identity.sql` 给 `posts`/`replies` 加 `author_role`，默认 `visitor`，只允许 `visitor|owner`。
+- **历史回填**：只认 `mod_log` 的 `owner_publish`/`owner_reply`；对应的帖/回复改为 `owner`，并统一到 `OWNER_NAME`/`OWNER_HASH`。同名但没有日志的内容保持 `visitor`，不按名字猜。
+- **统一写入**：`src/owner-write.ts` 是 `/admin/write` 与 `/owner/submit` 的唯一站长 SQL 入口；两条路径都写 `author_role='owner'`，内容与日志尽量同批。`OWNER_HASH` 只是内容标记，不做登录或权限判断。
+- **展示**：`src/author.ts` 依据数据库 `author_role` 输出 `Lu Xueqi [站长]`；首页最新、板块列表、帖子楼主、回复楼层和引用都覆盖。`楼主` 徽标仍独立保留。
+- **兼容**：普通访客仍走 `bbs_vid`、武侠别名和自动审核；访客插入显式写 `author_role='visitor'`，表单里的角色字段一律忽略。
+
+### B5.2 内容管理
+
+- **`/admin/content`**：全站已发布帖子/回复的独立管理页，不再受审核台「最近 12 条」限制；支持主题/回复、板块、身份、日期、关键词筛选和分页。
+- **帖子动作**：编辑标题/正文、删除、置顶/取消、加精/取消；编辑保持 `approved`，不进入普通审核队列，编辑后重新清洗并扫描词表。
+- **回复动作**：编辑/删除，查看所在帖子、作者、楼层与引用关系；删除回复重算 `reply_count`/`last_reply_at`，删除帖子会一并软删其回复，附件路由因目标不再 approved 返回 404。
+- **作者保持**：管理动作只改内容/状态/标记，不改原作者的 `author_name`、`author_hash`、`author_role`。
+
+### B5.3 公开身份与服务端会话
+
+- **`0012_admin_sessions.sql`**：新增 `admin_sessions(session_id, created_at, expires_at, revoked_at, owner_mode, ip_hash)`；`bbs_admin`/`bbs_owner` 都只带 `session_id.exp.mac`，有效性以服务端行为准。
+- **登录默认匿名**：登录只发 `bbs_admin`，不再自动发 `bbs_owner`；后台权限立即可用，公开页仍是普通匿名表单。
+- **身份开关**：`/admin` 的「公开身份」区域开启/关闭站长模式；开启写 `owner_mode=1` 并下发 `bbs_owner`，关闭写 `0` 并清 cookie。`bbs_owner` 必须同时满足签名、未过期会话、`owner_mode=1`。
+- **撤销**：退出、关闭身份、会话过期或 `ADMIN_KEY` 轮换后，旧 cookie 即使被复制也不能继续使用；`bbs_admin` 仍限定 `Path=/admin`，`bbs_owner` 为 `Path=/`，均 HttpOnly、SameSite，生产 Secure。
+
+### B5.4/B5.5 审计与后台导航
+
+- **审计**：`mod_log` 增加 `actor_name`；审核/公告/置顶/加精/编辑/删除/站长发布/登录/退出/身份开关都带操作者、目标、时间、`ip_hash` 和原因。站长内容编辑/删除记 `owner_edit`/`owner_delete`。
+- **导航**：`待审核 / 内容管理 / 站长发帖 / 身份模式 / 管理日志`；`/admin/log` 只读显示最近 100 条。后台仍是 SSR、原生表单、零自有 JS、`no-store`、`noindex`。
+
+**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **54 / 0**、`check:admin-identity` **56 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
+
+**状态**：本地完成，未推送、未部署；生产 D1 仍是 `0001–0010`。新增迁移需要部署时按账本顺序单独应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
+
 ## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 
 - **不引入访客账号**：站长继续用 `/admin` 的 `ADMIN_KEY` 会话；后台新增「写文章（望月台）」入口 `/admin/write`。
-- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。
+- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。**B5.1 已按 `mod_log` 证据把历史站长文章统一回填为 `author_hash='owner'`、`author_role='owner'`。**
 - **直接发布**：文章 `status='approved'`，不走先审；表单里的「置顶 / 精华」勾选直接写 `posts.pinned/featured`，编辑后台不用再补点。
 - **审计**：写 `mod_log(action='owner_publish', actor='admin')`；文章落在望月台（无 slug，地址是 `/post/<id>`）。
 - **回归**：`check:admin` **139 / 0**（新增站长发文 8 条：未登录 401、固定署名、直接 approved、置顶/精华、公开可见、板块置顶徽标等）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **779**；`tsc` 干净。
@@ -528,6 +565,11 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 完成（4c9d12d 已上线）。local 104；总 771 |
 | B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 已上线（随 B4.16）。admin 139；总 779 |
 | B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 已上线（main 7282cb7 / Pages 1994c83e）。admin 153；总 793 |
+| B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 本地完成，未推送。`0011` 仅本地；admin 158 |
+| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 本地完成，未推送。admin-content 54 |
+| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 本地完成，未推送。`0012` 仅本地；identity 56 |
+| B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 本地完成，未推送。admin 169 |
+| B5.5 | 后台导航整理与日志页 | 本地完成，未推送 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。
