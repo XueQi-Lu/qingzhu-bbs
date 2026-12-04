@@ -172,6 +172,14 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 `.dev.vars` 里放的是官方的 **always-pass 测试密钥**（`1x…AA` / `1x…AA`），所以上面这条假 token 也能过——本地只用来验通路与落库。实测输出：`303 /b/tea?done=1` 并下发 `bbs_vid` cookie，库里落的是 `status=pending`、`nick_hash` 非空的一行，板块页搜不到它（验完已删掉这行）。
 
+## B4.16 站长全站发帖/回复（2026-12-04，本地）
+
+- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。
+- **公开页站长表单**：`buildWriteCtx` 验证 `bbs_owner` 后，任意开放板块/帖子出现站长版表单，固定署名、无 Turnstile、直接 approved；主题可勾置顶/精华，回复支持引用/层级。表单提交到 `/owner/submit`，访客仍走原 `/submit` + Turnstile + 匿名别名。
+- **边界**：只读板块（藏经阁）仍不可发；回复目标必须 approved 且板块开放；访客的 `bbs_owner` 不存在时 `/owner/submit` 返回 401；写 `mod_log(owner_publish/owner_reply)`。
+- **回归**：`check:admin` **153 / 0**（登录双 cookie、站长分区发帖/回复、置顶/精华、无 Turnstile、访客越权拒绝等 14 条）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **793**；`tsc` 干净。
+- **待推**：B4.16 在本地；生产仍是 B4.15。
+
 ## B4.15 站长发文与发布即置顶（2026-12-04，本地）
 
 - **不引入访客账号**：站长继续用 `/admin` 的 `ADMIN_KEY` 会话；后台新增「写文章（望月台）」入口 `/admin/write`。
@@ -514,7 +522,8 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.12 | 发帖/回复确认弹层，Turnstile 移入并懒渲染 | 完成（B4.13 一起推）。media 79；总 769 |
 | B4.13 | 五个板块线框小图标（列表 + 板块页） | 完成（165685c，canonical 已提升）。local 104；总 771 |
 | B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 完成（4c9d12d 已上线）。local 104；总 771 |
-| B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 本地完成，未推。admin 139；总 779 |
+| B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 完成（B4.16 一起推）。admin 139；总 779 |
+| B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 本地完成，未推。admin 153；总 793 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 未开始 |
 
 每步本地提交，推送和部署单独确认。

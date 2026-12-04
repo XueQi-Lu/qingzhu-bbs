@@ -143,6 +143,7 @@ Cookie 属性：
 
 - `bbs_vid`：`Path=/`、`HttpOnly`、`SameSite=Lax`、一年；生产强制 `Secure`。
 - `bbs_admin`：`Path=/admin`、`HttpOnly`、`SameSite=Strict`、8 小时；生产强制 `Secure`，前台和 `/submit` 收不到。
+- `bbs_owner`：审核台登录时额外下发，`Path=/`、`HttpOnly`、`SameSite=Lax`、8 小时；生产强制 `Secure`。它只允许以 `Lu Xueqi` 在公开页发主题/回复（`/owner/submit`），不是审核台会话；退出或轮换 `ADMIN_KEY` 即失效。被窃取的最坏影响是冒名站长发文，不是进入后台。
 
 ## 8. 数据库备份与恢复
 

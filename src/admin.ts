@@ -21,6 +21,8 @@ import {
   ADMIN_COOKIE,
   adminCookie,
   adminCookieClear,
+  ownerCookie,
+  ownerCookieClear,
   clientIp,
   constantTimeEqual,
   hmacHex,
@@ -183,7 +185,11 @@ export async function handleLogin(env: Env, request: Request): Promise<Response>
   const secure = secureCookies(env, request);
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
   await noteLoginSafe(env, 'login', ipH);
-  return redirect('/admin', { 'Set-Cookie': adminCookie(await signSession(env.ADMIN_KEY as string, exp), secure, SESSION_TTL_SECONDS) });
+  const signedOwner = `${exp}.${await hmacHex(env.ADMIN_KEY as string, `owner|${exp}`)}`;
+  const response = redirect('/admin');
+  response.headers.append('Set-Cookie', adminCookie(await signSession(env.ADMIN_KEY as string, exp), secure, SESSION_TTL_SECONDS));
+  response.headers.append('Set-Cookie', ownerCookie(signedOwner, secure, SESSION_TTL_SECONDS));
+  return response;
 }
 
 /** 记日志失败不该把登录流程整体打断（口令已经验过了），所以这里吞掉异常，只在服务端留话。 */
@@ -196,7 +202,11 @@ async function noteLoginSafe(env: Env, action: 'login' | 'login_fail', ipH: stri
 }
 
 export async function handleLogout(env: Env, request: Request): Promise<Response> {
-  return redirect('/', { 'Set-Cookie': adminCookieClear(secureCookies(env, request)) });
+  const secure = secureCookies(env, request);
+  const response = redirect('/');
+  response.headers.append('Set-Cookie', adminCookieClear(secure));
+  response.headers.append('Set-Cookie', ownerCookieClear(secure));
+  return response;
 }
 
 const KINDS = ['all', 'post', 'reply'];

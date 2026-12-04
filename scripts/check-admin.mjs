@@ -234,6 +234,7 @@ console.log('\n未登录时什么都看不到');
 // ---------------------------------------------------------------- 登录
 console.log('\n口令与会话');
 let admin = '';
+let ownerCookie = '';
 {
   const bad = await post('/admin/login', { key: 'wrong-key-here' }, { ip: ipOf(9) });
   check('错口令 401', bad.status === 401, String(bad.status));
@@ -247,7 +248,11 @@ let admin = '';
   check('JSON 提交登录 415', json.status === 415, String(json.status));
   const ok = await post('/admin/login', { key: ADMIN_KEY }, { ip: ipOf(12) });
   admin = cookieValue(ok.cookies, 'bbs_admin');
+  ownerCookie = cookieValue(ok.cookies, 'bbs_owner');
   check('对口令 303 到 /admin', ok.status === 303 && ok.path === '/admin', `${ok.status} ${ok.loc}`);
+  check('同时发了站长公开身份 bbs_owner', /^bbs_owner=[0-9]+\.[0-9a-f]{64}$/.test(ownerCookie), ownerCookie.slice(0, 28));
+  const ownerAttrs = ok.cookies.find((c) => c.startsWith('bbs_owner=')) ?? '';
+  check('owner cookie Path=/ + HttpOnly + SameSite=Lax', /Path=\//i.test(ownerAttrs) && !/Path=\/admin/i.test(ownerAttrs) && /HttpOnly/i.test(ownerAttrs) && /SameSite=Lax/i.test(ownerAttrs), ownerAttrs);
   check('发了 bbs_admin cookie', /^bbs_admin=[0-9]+\.[0-9a-f]{64}$/.test(admin), admin.slice(0, 24));
   const attrs = ok.cookies.find((c) => c.startsWith('bbs_admin=')) ?? '';
   check('cookie 限定 Path=/admin', /Path=\/admin/i.test(attrs), attrs);
@@ -288,6 +293,37 @@ console.log('\n站长发文');
     d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
     d1(`DELETE FROM posts WHERE id = ${row.id}`);
   }
+}
+
+// ---------------------------------------------------------------- 站长在全站发帖/回复
+console.log('\n站长在全站发帖/回复');
+{
+  const title = 'admin验收站长分区帖';
+  d1(`DELETE FROM posts WHERE title = ${q(title)}`);
+  const form = await get('/b/tea', ownerCookie, ipOf(14));
+  check('站长在分区看到公开表单', form.status === 200 && form.body.includes('action="/owner/submit"') && form.body.includes('name="pinned"') && form.body.includes('Lu Xueqi'), String(form.status));
+  check('站长表单没有 Turnstile', !form.body.includes('data-turnstile'));
+  const res = await post('/owner/submit', { intent: 'post', board: 'tea', title, body: '站长分区正文。', pinned: '1', featured: '1' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
+  check('站长分区发帖 303', res.status === 303, `${res.status} ${res.loc}`);
+  const row = d1(`SELECT id, status, author_name, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  check('分区帖直接 approved', row.status === 'approved', String(row.status));
+  check('分区帖固定署名', row.author_name === 'Lu Xueqi', String(row.author_name));
+  check('分区帖发布即置顶/精华', Number(row.pinned) === 1 && Number(row.featured) === 1, `${row.pinned}/${row.featured}`);
+  const pub = await get(`/post/${row.id}`);
+  check('分区帖公开可见', pub.status === 200 && pub.body.includes(title), String(pub.status));
+  const board = await get('/b/tea?sort=new');
+  check('分区帖带置顶徽标', board.body.includes(title) && board.body.includes('▲'), '');
+  const replyForm = await get(`/post/${row.id}`, ownerCookie, ipOf(14));
+  check('站长帖里回复表单也走 /owner/submit', replyForm.status === 200 && replyForm.body.includes('action="/owner/submit"') && !replyForm.body.includes('data-turnstile'), String(replyForm.status));
+  const reply = await post('/owner/submit', { intent: 'reply', post: String(row.id), board: 'tea', body: '站长分区回复。' }, { cookie: ownerCookie, ip: ipOf(14), origin: BASE });
+  check('站长分区回复 303', reply.status === 303, `${reply.status} ${reply.loc}`);
+  const rr = d1(`SELECT status, author_name FROM replies WHERE post_id = ${row.id} ORDER BY id DESC LIMIT 1`)[0] ?? {};
+  check('站长回复 approved + 固定署名', rr.status === 'approved' && rr.author_name === 'Lu Xueqi', `${rr.status}/${rr.author_name}`);
+  const denied = await post('/owner/submit', { intent: 'post', board: 'tea', title: '访客越权', body: 'x' }, { ip: ipOf(15), origin: BASE });
+  check('访客 /owner/submit 401', denied.status === 401, String(denied.status));
+  d1(`DELETE FROM mod_log WHERE target_type IN ('post','reply') AND target_id IN (${row.id}, (SELECT id FROM replies WHERE post_id = ${row.id}))`);
+  d1(`DELETE FROM replies WHERE post_id = ${row.id}`);
+  d1(`DELETE FROM posts WHERE id = ${row.id}`);
 }
 
 // ---------------------------------------------------------------- 登录限流

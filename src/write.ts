@@ -11,7 +11,7 @@
  *   5. 待审回复不动 posts.reply_count / last_reply_at，放行时才结算——否则没过审的内容会先把帖子顶到列表前面。
  */
 import type { Env } from './env';
-import { isProduction, runtimeMode, secureCookies, writesEnabled, type RuntimeMode } from './config';
+import { adminEnabled, isProduction, runtimeMode, secureCookies, writesEnabled, type RuntimeMode } from './config';
 import type { WriteCtx } from './pages';
 import { noticeHtml } from './pages';
 import { html, page, redirect, stripC0, tooLarge, unsupportedType, unavailable } from './render';
@@ -28,6 +28,8 @@ import {
   visitorCookie,
   VISITOR_COOKIE,
   verifyVisitor,
+  verifyOwner,
+  OWNER_COOKIE,
 } from './security';
 import { aliasFor } from './alias';
 
@@ -87,9 +89,13 @@ export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCt
     const vid = await verifyVisitor(env.AUTH_SALT, readCookie(request.headers.get('Cookie'), VISITOR_COOKIE));
     if (vid) viewerHash = await authorHash(env.AUTH_SALT, vid);
   }
+  const ownerCookieRaw = readCookie(request.headers.get('Cookie'), OWNER_COOKIE);
+  const owner = env.ADMIN_KEY ? await verifyOwner(env.ADMIN_KEY, ownerCookieRaw) : false;
+  const ownerOpen = owner && adminEnabled(env).open;
   return {
-    open: gate.open,
-    sitekey: gate.open ? (env.TURNSTILE_SITEKEY ?? '') : '',
+    open: gate.open || ownerOpen,
+    owner: ownerOpen,
+    sitekey: gate.open && !ownerOpen ? (env.TURNSTILE_SITEKEY ?? '') : '',
     ts: Math.floor(Date.now() / 1000),
     notice: noticeHtml(new URL(request.url).searchParams),
     viewerHash,
