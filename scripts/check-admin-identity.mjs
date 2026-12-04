@@ -247,7 +247,7 @@ console.log('\n访客不能伪造站长');
   const authorCache = authorPage.headers.get('cache-control') ?? '';
   check('访客作者页 private/no-store', /private/.test(authorCache) && /no-store/.test(authorCache), authorCache);
   check('访客作者页 Vary: Cookie', /cookie/i.test(authorPage.headers.get('vary') ?? ''), authorPage.headers.get('vary') ?? '');
-  check('访客作者页显示自己的编辑入口', authorPage.body.includes('/edit?kind=post') || authorPage.body.includes('编辑'), '');
+  check('访客作者页显示自己的编辑链接', authorPage.body.includes(`/edit?kind=post&amp;id=${visitorPost}`), '');
 
   // 站长可以回复其他访客的主题，仍固定 owner。
   const other = await post('/owner/submit', { intent: 'reply', post: String(visitorPost), body: T.ownerOtherReply }, ownerCookie, BASE, ipOf(90));

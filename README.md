@@ -5,7 +5,7 @@
 
 > **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
 >
-> **B5 分支状态（2026-12-05）**：B5.1–B5.7 已推送至 `b5-admin-identity`，并已创建 PR #1（目标 `main`）。**PR 未合并、未部署**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
+> **B5 分支状态（2026-12-05）**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`；**PR 未合并**。Cloudflare Pages PR 预览已部署成功，**Production Pages 未部署新版本**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
 
 ## 规则怎么定的
 
@@ -223,9 +223,29 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - `deleteContentPost()` 的返回值改为反映帖子本身的更新结果，而不是第一条回复更新；无回复帖子删除也返回明确成功。
 - 新增作者删除、举报删除、后台删除、无回复删除及帖子/回复附件 404 断言；`check:admin-content` 现 **82 / 0**。
 
-**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **82 / 0**、`check:admin-identity` **65 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
+### B5.7 个性化缓存隔离
 
-**状态**：B5.1–B5.7 已推送至 `b5-admin-identity`，PR #1 已创建、目标 `main`，**未合并、未部署**；生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。新增迁移需要部署时按账本顺序单独应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
+- 站长/访客作者身份会改变公开页表单与编辑入口；这类页面返回 `Cache-Control: private, no-store` 和 `Vary: Cookie`，匿名只读页仍为 `public, max-age=0, must-revalidate`。
+
+### B5.8 缓存验收补齐
+
+- `check:admin-identity` 增加三类真实 HTTP 响应头断言：
+  - 有效 `bbs_owner` 的站长页面；
+  - 用实际 `/submit` 得到的有效 `bbs_vid` 请求作者页面；
+  - 不带身份 cookie 的匿名页面。
+- 身份专项本地 D1 结果 **65 / 0**。
+- PR #1 的 Cloudflare Pages 预览环境已部署成功；这是预览环境，不是 Production。
+
+### B5.9 待审回复一致性
+
+- 待审回复查询要求父帖 `approved`，父帖删除/未审时回复不进入审核队列。
+- 审核台删除主题时同批软删除所属 `pending`/`approved` 回复，`reply_count=0`、`last_reply_at=NULL`。
+- 父帖失效的回复不能通过审核放行；审核动作只在目标真实更新时写成功日志。
+- 新增专项测试后 `check:admin` 本地 D1 为 **185 / 0**。
+
+**测试口径**：本轮实际执行 `check:admin` **185 / 0** 和 `tsc`；B5.8 实际执行 `check:admin-identity` **65 / 0**；`check:admin-content` **82 / 0**、`check:reports` 125 / 0 等为之前本地结果，未在 B5.9 重跑。`check:injection` 43、`check:lexicon` 61 未重跑。以上均为本地 D1，不是生产实测。
+
+**状态**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`，**PR 未合并**。Cloudflare Pages PR 预览已部署成功；**Production Pages 未部署新版本**。生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
 
 ## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 
@@ -574,12 +594,14 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 已上线（随 B4.16）。admin 139；总 779 |
 | B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 已上线（main 7282cb7 / Pages 1994c83e）。admin 153；总 793 |
 | B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 已推 `b5-admin-identity`，未合并 main。`0011` 仅本地；admin 158 |
-| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 82（B5.7 后） |
+| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 82（B5.6 后） |
 | B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 已推分支，未合并。`0012` 仅本地；identity 65 |
 | B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 已推分支，未合并。admin 169 |
 | B5.5 | 后台导航整理与日志页 | 已推分支，未合并 |
 | B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 82 |
-| B5.7 | 合并前验收；站长/访客作者/匿名页缓存头专项 | 已推分支并进入 PR #1；未合并。identity 65 |
+| B5.7 | 个性化公开页 `private, no-store` + `Vary: Cookie` | 已推分支并进入 PR #1；未合并。 |
+| B5.8 | 站长/访客作者/匿名三类缓存响应头专项 | 已推分支并进入 PR #1；未合并。identity 65 |
+| B5.9 | 待审回复父帖边界、审核删帖软删回复、无变更不记成功日志 | 已推分支并进入 PR #1；未合并。admin 185 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。

@@ -2,7 +2,7 @@
 
 日期：2026-12-05
 范围：`personal-bbs` 本地实现与本地 D1 验收。
-状态：B5.1–B5.7 **已推送至 `b5-admin-identity`，并已创建 PR #1（目标 `main`）**；**PR 未合并，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
+状态：B5.1–B5.9 **已推送至 `b5-admin-identity`，并已进入 PR #1（目标 `main`）**；**PR 未合并**。Cloudflare Pages PR 预览部署成功；**Production Pages 未部署新版本**。生产 D1 仍为 `0001–0010`，没有执行远端迁移。
 
 ## 1. 迁移
 
@@ -52,11 +52,26 @@
 - `deleteContentPost()` 的返回值改为读取帖子更新结果（batch 中第二条），不再把第一条回复更新的 `0 changes` 当成失败。
 - 删除父帖后，帖子和回复的附件通过 `/img` 都是 404；没有回复的帖子删除也返回明确的 `done=deleted`。
 
-## 3.2 B5.7 合并前验收收尾
+## 3.2 B5.7 个性化缓存隔离
 
 - 发现公开页会因 `bbs_owner`/`bbs_vid` 改变表单与编辑入口，补充 `private, no-store` + `Vary: Cookie`；匿名只读页仍保持 `must-revalidate`。
-- `check-admin-content` 补到 **82 / 0**（作者、举报、后台、无回复删除和附件 404）；`check-admin-identity` 补到 **65 / 0**（站长、访客作者、匿名三类真实 HTTP 缓存头）。
-- `0011`/`0012` 尚未应用到生产；B5.7 已推送并纳入 PR #1，等待最终审查，不合并/不部署。
+- 这是 B5.7 的代码收尾，不包含三类响应头的专项断言。
+
+## 3.3 B5.8 缓存验收补齐
+
+- 在 `check-admin-identity` 中对三类真实 HTTP 响应头分别断言：
+  - 有效 `bbs_owner`：`Cache-Control` 含 `private`、`no-store`，`Vary` 含 `Cookie`；
+  - 实际 `/submit` 取得的有效 `bbs_vid` 作者页：同样含 `private`、`no-store`、`Vary: Cookie`；
+  - 无身份 cookie 的匿名页：仍为 `public, max-age=0, must-revalidate`，不套用个性化头。
+- 本地 D1 身份专项 **65 / 0**；不是生产实测。
+- PR #1 的 Cloudflare Pages 预览检查已通过；预览环境不等于 Production。
+
+## 3.4 B5.9 待审回复一致性
+
+- 待审回复查询要求父帖仍为 `approved`；父帖未审或删除时回复不进入审核队列。
+- 审核台删除待审主题时同批软删除所属 `pending`/`approved` 回复，清零 `reply_count`、`last_reply_at=NULL`；已失效父帖的回复不能放行。
+- 审核动作只在目标真实更新时写成功日志，重复/不存在的目标不再伪造成功审计。
+- 新增专项后本地 D1 `check:admin` **185 / 0**。
 
 ## 4. 审计
 
@@ -83,19 +98,19 @@
 ## 6. 验收结果（本地 D1）
 
 - 从空库 `npm run db:reset:local` 成功应用 `0001–0012`。
-- `npm run typecheck`：通过。
-- `check:admin`：**169 / 0**
-- `check:admin-content`：**82 / 0**
-- `check:admin-identity`：**65 / 0**
-- `check:local`：104 / 0
-- `check:write`：135 / 0
-- `check:security`：57 / 0
-- `check:thread`：36 / 0
-- `check:reports`：125 / 0
-- `check:media`：79 / 0
-- `check:injection` 43、`check:lexicon` 61 本轮未重跑（未改对应模块）。
+- `npm run typecheck`：通过（B5.9）。
+- `check:admin`：**185 / 0**（B5.9 本轮）。
+- `check:admin-identity`：**65 / 0**（B5.8 本轮，含三类缓存头）。
+- `check:admin-content`：**82 / 0**（B5.6 本地结果，B5.9 未重跑）。
+- `check:local`：104 / 0（历史本地结果，B5.9 未重跑）。
+- `check:write`：135 / 0（历史本地结果）。
+- `check:security`：57 / 0（历史本地结果）。
+- `check:thread`：36 / 0（历史本地结果）。
+- `check:reports`：125 / 0（历史本地结果，B5.9 未重跑）。
+- `check:media`：79 / 0（历史本地结果）。
+- `check:injection` 43、`check:lexicon` 61 未重跑。
 
-专项覆盖包括：0011 历史回填、登录默认匿名、会话落库、身份开关、关闭后旧 cookie 失效、退出撤销、过期会话、角色字段伪造、站长回复他人主题、内容全量分页/筛选、编辑保持作者、删除计数、附件不可见、跨源拒绝、`actor_name`，以及 B5.6 的作者/举报/后台三条父帖删除路径、无回复删除和删除后回复查询。
+专项覆盖包括：0011 历史回填、登录默认匿名、会话落库、身份开关、关闭后旧 cookie 失效、退出撤销、过期会话、角色字段伪造、站长回复他人主题、内容全量分页/筛选、编辑保持作者、删除计数、附件不可见、跨源拒绝、`actor_name`，以及 B5.6 的三条父帖删除路径、B5.8 的三类公开页缓存头、B5.9 的待审回复父帖边界和审核删除一致性。
 
 ## 7. 已知问题与暂缓
 

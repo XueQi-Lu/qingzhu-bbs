@@ -50,7 +50,8 @@ const QUEUE_BODY = `
          r.flag_level, r.flags, COALESCE(a.id, 0)
     FROM replies r JOIN posts p ON p.id = r.post_id
     LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
-   WHERE r.status = 'pending' AND (?1 = 'all' OR ?1 = 'reply')
+   WHERE r.status = 'pending' AND p.status = 'approved'
+     AND (?1 = 'all' OR ?1 = 'reply')
      AND (?2 = '' OR p.board_id = ?2) AND r.flag_level >= ?3`;
 
 export interface QueuePage {
@@ -384,16 +385,47 @@ export async function moderate(
   actorName = '',
 ): Promise<void> {
   const table = kind === 'post' ? 'posts' : 'replies';
+  const current = kind === 'post'
+    ? await db.prepare('SELECT status FROM posts WHERE id = ?1').bind(id).first<Row>()
+    : await db
+        .prepare(`SELECT r.status, p.status AS post_status FROM replies r LEFT JOIN posts p ON p.id = r.post_id WHERE r.id = ?1`)
+        .bind(id)
+        .first<Row>();
+  if (!current || s(current, 'status') !== 'pending') return;
+  // 父帖已经删除/驳回时，旧回复不能被重新放行；放行 SQL 里也带同一条件，防竞态。
+  if (kind === 'reply' && action === 'approve' && s(current, 'post_status') !== 'approved') return;
+
   const status = NEXT_STATUS[action];
   const stamp = STAMP_COLUMN[action];
-  const stmts = [
-    db
-      .prepare(
-        `UPDATE ${table} SET status = ?2, ${stamp} = ?1, updated_at = ?1
-          WHERE id = ?3 AND status = 'pending'`,
-      )
-      .bind(nowIso, status, id),
-  ];
+  const deletingPost = kind === 'post' && action === 'delete';
+  const update = deletingPost
+    ? db
+        .prepare(
+          `UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1
+            WHERE id = ?2 AND status = 'pending'`,
+        )
+        .bind(nowIso, id)
+    : db
+        .prepare(
+          `UPDATE ${table} SET status = ?2, ${stamp} = ?1, updated_at = ?1
+            WHERE id = ?3 AND status = 'pending'${
+              kind === 'reply' && action === 'approve'
+                ? " AND EXISTS (SELECT 1 FROM posts p WHERE p.id = replies.post_id AND p.status = 'approved')"
+                : ''
+            }`,
+        )
+        .bind(nowIso, status, id);
+  const stmts = [update];
+  if (deletingPost) {
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE replies SET status = 'deleted', updated_at = ?1
+            WHERE post_id = ?2 AND status IN ('pending', 'approved')`,
+        )
+        .bind(nowIso, id),
+    );
+  }
   if (kind === 'reply') {
     // 楼上的计数只算过审的回复，所以三种动作之后都重算一遍：驳回/删除一条排队的回复时它是 0 增量，
     // 但走同一条 SQL 比给每种动作配一份计数器代码更容易对上账。

@@ -151,6 +151,9 @@ d1(`DELETE FROM posts WHERE status='pending'`);
 d1(`DELETE FROM replies WHERE status='pending'`);
 d1(`DELETE FROM reports`);
 d1(`DELETE FROM mod_log`);
+d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8915`);
+d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8915`);
+d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8915`);
 // 一条已过审的楼，专门用来挂回复（/submit 只接受往 approved 帖子回帖）。ip_hash 给的是占位桶，
 // 用 198.51.100.21——不在提交场景里，免得这条预置行混进某个来源的额度计数。
 d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, status, created_at, reply_count, ip_hash)
@@ -431,6 +434,7 @@ let logged = '';
   const again = await post('/admin', { kind: 'post', id: String(denyId1), action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('重复点通过仍返回回执', again.status === 303 && again.done === 'approve', `${again.status}`);
   check('重复放行不会改状态', d1(`SELECT status FROM posts WHERE id = ${denyId1}`)[0].status === 'approved');
+  check('重复放行不写成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=${denyId1}`)[0].n === 1);
 
   const r1 = await post('/admin', { kind: 'reply', id: String(replyDenyId), action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('通过回复 → 303', r1.status === 303 && r1.done === 'approve', `${r1.status} ${r1.loc}`);
@@ -465,6 +469,7 @@ let logged = '';
   check('动作参数不合法 → 303 e=bad', junk.status === 303 && junk.e === 'bad', `${junk.status} ${junk.loc}`);
   const ghost = await post('/admin', { kind: 'post', id: '999999', action: 'approve' }, { cookie: admin, ip: ipOf(12), origin: BASE });
   check('对不存在的行下动作不报错', ghost.status === 303 && ghost.done === 'approve', `${ghost.status} ${ghost.loc}`);
+  check('不存在的目标没有写成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='post' AND target_id=999999`)[0].n === 0);
   const cross = await post('/admin', { kind: 'post', id: String(cleanId), action: 'approve' }, { cookie: admin, ip: ipOf(12), origin: 'https://evil.example' });
   check('跨源表单提交 403', cross.status === 403, String(cross.status));
   check('跨源那一下没改变状态', d1(`SELECT status FROM posts WHERE id = ${cleanId}`)[0].status === 'pending');
@@ -515,6 +520,56 @@ console.log('\n分区公告与置顶/精华');
   check('置顶/精华写进 mod_log（4 条）', flagLogs.length === 4, JSON.stringify(flagLogs));
 }
 
+// ---------------------------------------------------------------- 待审回复的父帖边界
+console.log('\n待审回复的父帖边界');
+{
+  const T59 = {
+    deletePost: 'B59删除父帖',
+    orphanPending: 'B59父帖未审回复',
+    orphanApproved: 'B59父帖已审回复',
+    normalPost: 'B59正常父帖',
+    normalPending: 'B59正常待审回复',
+  };
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
+      VALUES (8900, 'tea', ${q(T59.deletePost)}, 'B59 待删父帖', 'B59父帖作者', 'b59-seed', 'pending', '2026-12-01T00:00:00.000Z', NULL, 2, '2026-12-01T00:00:02.000Z')`);
+  d1(`INSERT INTO posts (id, board_id, title, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8910, 'tea', ${q(T59.normalPost)}, 'B59 正常父帖', 'B59正常作者', 'b59-seed', 'approved', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`);
+  d1(`INSERT INTO replies (id, post_id, body_md, author_name, ip_hash, status, created_at, approved_at)
+      VALUES (8901, 8900, ${q(T59.orphanPending)}, 'B59待审回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL),
+             (8902, 8900, ${q(T59.orphanApproved)}, 'B59已审回复者', 'b59-seed', 'approved', '2026-12-01T00:00:02.000Z', '2026-12-01T00:00:02.000Z'),
+             (8911, 8910, ${q(T59.normalPending)}, 'B59正常回复者', 'b59-seed', 'pending', '2026-12-01T00:00:01.000Z', NULL)`);
+
+  const before = await get('/admin?level=0', admin, ipOf(12));
+  check('待审回复要求父帖 approved：正常父帖下的待审回复可见', before.body.includes(T59.normalPending), '');
+  check('父帖未审时其待审回复不进入队列', !before.body.includes(T59.orphanPending), '');
+  check('待删父帖本身仍在待审队列', before.body.includes(T59.deletePost), '');
+
+  const del = await post('/admin', { kind: 'post', id: '8900', action: 'delete', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('删除待审父帖 → 303 done=delete', del.status === 303 && del.done === 'delete', `${del.status} ${del.loc}`);
+  const postRow = d1(`SELECT status, reply_count, last_reply_at FROM posts WHERE id=8900`)[0] ?? {};
+  check('父帖软删除', postRow.status === 'deleted', String(postRow.status));
+  check('父帖计数清零', Number(postRow.reply_count) === 0 && postRow.last_reply_at === null, JSON.stringify(postRow));
+  const replies = d1(`SELECT id, status FROM replies WHERE post_id=8900 ORDER BY id`);
+  check('所属 pending/approved 回复全部软删除', replies.length === 2 && replies.every((r) => r.status === 'deleted'), JSON.stringify(replies));
+  const after = await get('/admin?level=0', admin, ipOf(12));
+  check('删除父帖后回复不再出现在待审队列', !after.body.includes(T59.deletePost) && !after.body.includes(T59.orphanPending) && !after.body.includes(T59.orphanApproved));
+
+  const approveGone = await post('/admin', { kind: 'reply', id: '8901', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('对已删除父帖的回复审核请求仍返回回执', approveGone.status === 303 && approveGone.done === 'approve', `${approveGone.status} ${approveGone.loc}`);
+  check('父帖失效的回复没有被放行', d1(`SELECT status FROM replies WHERE id=8901`)[0]?.status === 'deleted');
+  check('父帖失效的回复没有写 approve 成功日志', d1(`SELECT COUNT(*) AS n FROM mod_log WHERE action='approve' AND target_type='reply' AND target_id=8901`)[0]?.n === 0);
+
+  const approveNormal = await post('/admin', { kind: 'reply', id: '8911', action: 'approve', level: '0' }, { cookie: admin, ip: ipOf(12), origin: BASE });
+  check('正常父帖下的待审回复可以放行', approveNormal.status === 303 && approveNormal.done === 'approve', `${approveNormal.status}`);
+  check('正常回复放行后状态 approved', d1(`SELECT status FROM replies WHERE id=8911`)[0]?.status === 'approved');
+  check('正常回复放行后父帖计数结算', d1(`SELECT reply_count FROM posts WHERE id=8910`)[0]?.reply_count === 1);
+
+  // 清场，避免影响后续“队列收敛”断言。
+  d1(`DELETE FROM replies WHERE id BETWEEN 8900 AND 8915`);
+  d1(`DELETE FROM posts WHERE id BETWEEN 8900 AND 8915`);
+  d1(`DELETE FROM mod_log WHERE target_id BETWEEN 8900 AND 8915`);
+}
+
 // ---------------------------------------------------------------- 收尾
 console.log('\n队列收敛与退出');
 {
@@ -544,7 +599,7 @@ console.log('\n队列收敛与退出');
   const log = d1(`SELECT action, target_type, target_id, ip_hash FROM mod_log WHERE ip_hash=${logged} ORDER BY id`);
   check('本来源的 mod_log 都有 ip_hash', log.length > 0 && log.every((r) => typeof r.ip_hash === 'string' && r.ip_hash.length === 64), JSON.stringify(log.slice(0, 2)));
   const core = ['approve', 'reject', 'delete'];
-  check('内容动作日志齐全（重复放行与空目标也各记一行）', log.filter((r) => core.includes(r.action)).length === 7, String(log.filter((r) => core.includes(r.action)).length));
+  check('内容动作日志只记真实变更（5 条）', log.filter((r) => core.includes(r.action)).length === 5, String(log.filter((r) => core.includes(r.action)).length));
   const extras = ['notice', 'pin', 'unpin', 'feature', 'unfeature'];
   check('公告/置顶/精华动作也记了（6 条）', log.filter((r) => extras.includes(r.action)).length === 6, String(log.filter((r) => extras.includes(r.action)).length));
   const cleanFront = await get(`/post/${cleanId}`);
