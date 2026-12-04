@@ -101,6 +101,13 @@ export async function buildWriteCtx(env: Env, request: Request): Promise<WriteCt
   };
 }
 
+/** 带站长或访客作者身份的页面不能进共享缓存；页面会因 cookie 改变表单与编辑入口。 */
+export function personalizationHeaders(write: WriteCtx): Record<string, string> {
+  return write.owner || write.viewerHash
+    ? { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
+    : {};
+}
+
 async function verifyTurnstile(env: Env, token: string, ip: string, mode: RuntimeMode): Promise<boolean> {
   // 空 token 直接判负：测试密钥对任意非空 token 都返回 success（本地实测），
   // 少了这一句，本地永远测不出「没做人机验证」这条路。

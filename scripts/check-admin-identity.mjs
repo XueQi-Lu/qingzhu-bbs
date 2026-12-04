@@ -184,6 +184,7 @@ let visitorPost = 0;
   check('服务端 owner_mode=1', Number(d1(`SELECT owner_mode FROM admin_sessions WHERE session_id=${q(sid)}`)[0]?.owner_mode) === 1);
   const pub = await get('/b/tea', ownerCookie);
   check('站长 cookie 下公开表单切 owner', pub.body.includes('action="/owner/submit"') && !pub.body.includes('data-turnstile'));
+  check('站长公开页 private/no-store', /private/.test(pub.headers.get('cache-control') ?? '') && /no-store/.test(pub.headers.get('cache-control') ?? ''), pub.headers.get('cache-control') ?? '');
 
   const res = await post('/owner/submit', {
     intent: 'post', board: 'tea', title: T.ownerPost, body: 'B53 站长正文。',

@@ -5,7 +5,7 @@
 
 > **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
 >
-> **B5 分支状态（2026-12-05）**：B5.1–B5.6 已提交并推送到 `b5-admin-identity`；**未合并 `main`、未部署**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
+> **B5 分支状态（2026-12-05）**：B5.1–B5.6 已推送至 `b5-admin-identity`；B5.7 验收缓存收尾已本地提交，按本阶段约束**尚未推送**。**未合并 `main`、未部署**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
 
 ## 规则怎么定的
 
@@ -209,6 +209,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **登录默认匿名**：登录只发 `bbs_admin`，不再自动发 `bbs_owner`；后台权限立即可用，公开页仍是普通匿名表单。
 - **身份开关**：`/admin` 的「公开身份」区域开启/关闭站长模式；开启写 `owner_mode=1` 并下发 `bbs_owner`，关闭写 `0` 并清 cookie。`bbs_owner` 必须同时满足签名、未过期会话、`owner_mode=1`。
 - **撤销**：退出、关闭身份、会话过期或 `ADMIN_KEY` 轮换后，旧 cookie 即使被复制也不能继续使用；`bbs_admin` 仍限定 `Path=/admin`，`bbs_owner` 为 `Path=/`，均 HttpOnly、SameSite，生产 Secure。
+- **缓存边界**：站长或访客作者身份会改变公开页表单/编辑入口，这类页面返回 `private, no-store` + `Vary: Cookie`；匿名只读页仍保持 `must-revalidate`。
 
 ### B5.4/B5.5 审计与后台导航
 
@@ -220,9 +221,9 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - `/admin/content` 的回复查询同时要求 `replies.status='approved'` 与父帖 `posts.status='approved'`，删除父帖后历史回复不再出现在后台已发布列表。
 - 作者 `/delete`、举报 `delete_target`、后台内容删除三条路径都会软删父帖的所属回复并清零 `reply_count`/`last_reply_at`；不物理删除历史内容。
 - `deleteContentPost()` 的返回值改为反映帖子本身的更新结果，而不是第一条回复更新；无回复帖子删除也返回明确成功。
-- 新增作者删除、举报删除、后台删除、无回复删除及帖子/回复附件 404 断言；`check:admin-content` 现 **81 / 0**。
+- 新增作者删除、举报删除、后台删除、无回复删除及帖子/回复附件 404 断言；`check:admin-content` 现 **82 / 0**。
 
-**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **81 / 0**、`check:admin-identity` **56 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
+**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **82 / 0**、`check:admin-identity` **57 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
 
 **状态**：已推送至 `b5-admin-identity`，**未合并 `main`、未部署**；生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。新增迁移需要部署时按账本顺序单独应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
 
@@ -573,11 +574,12 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 已上线（随 B4.16）。admin 139；总 779 |
 | B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 已上线（main 7282cb7 / Pages 1994c83e）。admin 153；总 793 |
 | B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 已推 `b5-admin-identity`，未合并 main。`0011` 仅本地；admin 158 |
-| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 81（B5.6 后） |
-| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 已推分支，未合并。`0012` 仅本地；identity 56 |
+| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 82（B5.7 后） |
+| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 已推分支，未合并。`0012` 仅本地；identity 57 |
 | B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 已推分支，未合并。admin 169 |
 | B5.5 | 后台导航整理与日志页 | 已推分支，未合并 |
-| B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 81 |
+| B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 82 |
+| B5.7 | 合并前验收；个性化公开页 `private, no-store` 缓存收尾 | 本地验收提交，按本阶段约束未推送；identity 57 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。

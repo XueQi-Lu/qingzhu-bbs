@@ -2,7 +2,7 @@
 
 日期：2026-12-05
 范围：`personal-bbs` 本地实现与本地 D1 验收。
-状态：**已推送至 `b5-admin-identity`，未合并 `main`，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
+状态：B5.1–B5.6 **已推送至 `b5-admin-identity`**；B5.7 验收缓存收尾已本地提交，按本阶段约束**尚未推送**。**未合并 `main`，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
 
 ## 1. 迁移
 
@@ -27,6 +27,7 @@
 - **管理员后台**：`bbs_admin` 只带 `session_id.exp.mac`，`Path=/admin`；服务端查询 `admin_sessions`，同时校验签名、cookie 过期、数据库过期和 `revoked_at`。
 - **公开站长身份**：`bbs_owner` 只在 `/admin` 开启身份后下发；服务端要求同一会话 `owner_mode=1`。关闭身份、退出、过期或轮换 `ADMIN_KEY` 后旧 cookie 失效。
 - **登录默认匿名**：登录只发 `bbs_admin`；公开页仍是普通匿名表单。后台权限与公开身份互不影响。
+- **缓存边界**：带站长或访客作者身份的公开页返回 `private, no-store` + `Vary: Cookie`，避免共享缓存复用个性化 HTML；匿名只读页仍是 `must-revalidate`。
 - **`OWNER_HASH`**：只作为站长内容标记，不参与登录、权限或后台门禁。
 
 ## 3. 内容管理
@@ -50,6 +51,12 @@
 - 作者 `/delete`、举报 `delete_target`、后台 `/admin/content` 删除三条路径都会软删父帖的所属回复，并清零 `reply_count`/`last_reply_at`；不物理删除历史内容。
 - `deleteContentPost()` 的返回值改为读取帖子更新结果（batch 中第二条），不再把第一条回复更新的 `0 changes` 当成失败。
 - 删除父帖后，帖子和回复的附件通过 `/img` 都是 404；没有回复的帖子删除也返回明确的 `done=deleted`。
+
+## 3.2 B5.7 合并前验收收尾
+
+- 发现公开页会因 `bbs_owner`/`bbs_vid` 改变表单与编辑入口，补充 `private, no-store` + `Vary: Cookie`；匿名只读页仍保持 `must-revalidate`。
+- `check-admin-content` 补到 **82 / 0**（作者、举报、后台、无回复删除和附件 404）；`check-admin-identity` 补到 **57 / 0**（站长公开页缓存边界）。
+- `0011`/`0012` 尚未应用到生产；B5.7 验收提交按“不推送”约束留在本地，推送后再做合并。
 
 ## 4. 审计
 
@@ -78,8 +85,8 @@
 - 从空库 `npm run db:reset:local` 成功应用 `0001–0012`。
 - `npm run typecheck`：通过。
 - `check:admin`：**169 / 0**
-- `check:admin-content`：**81 / 0**
-- `check:admin-identity`：**56 / 0**
+- `check:admin-content`：**82 / 0**
+- `check:admin-identity`：**57 / 0**
 - `check:local`：104 / 0
 - `check:write`：135 / 0
 - `check:security`：57 / 0
@@ -106,7 +113,7 @@
 - 身份/写入：`src/owner-identity.ts`、`src/owner-write.ts`、`src/author.ts`、`src/write.ts`、`src/owner.ts`、`src/security.ts`
 - 管理/会话：`src/admin.ts`、`src/admin-session.ts`、`src/admin-identity.ts`、`src/admin-content.ts`、`src/admin-log.ts`、`src/admin-nav.ts`、`src/moderation.ts`、`src/deletion.ts`
 - 读模型/展示：`src/queries.ts`、`src/pages.ts`、`src/render.ts`
-- 路由：`functions/admin/{content,identity,log,logout,write}.ts`、`functions/admin/image/[id].ts`、`functions/owner/submit.ts`
+- 路由：`functions/admin/{content,identity,log,logout,write}.ts`、`functions/admin/image/[id].ts`、`functions/owner/submit.ts`、`functions/b/[board].ts`、`functions/post/[id].ts`、`functions/log/[slug].ts`
 - 资产：`public/assets/bbs.20261204-b5.1.css`、`public/favicon.20261204-b5.1.*`、`public/404.html`
 - 测试/脚本：`scripts/check-admin.mjs`、`scripts/check-admin-content.mjs`、`scripts/check-admin-identity.mjs`、`scripts/check-readonly.mjs`、`package.json`
 - 文档：`README.md`、`docs/PRODUCTION-SECURITY.md`、本报告

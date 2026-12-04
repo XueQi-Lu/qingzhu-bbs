@@ -300,6 +300,8 @@ console.log('\n作者 / 举报删除父帖');
   const replyId = d1(`SELECT id FROM replies WHERE post_id=${n(authorId.id)} ORDER BY id DESC LIMIT 1`)[0]?.id;
   check('作者帖回复落库', n(replyId) > 0, String(replyId));
   check('作者帖 author_hash 与 cookie 一致', authorId.author_hash === AUTHOR_HASH, `${authorId.author_hash} vs ${AUTHOR_HASH}`);
+  const ownPage = await get(`/post/${n(authorId.id)}`, AUTHOR_COOKIE);
+  check('作者页面 private/no-store', /private/.test(ownPage.headers.get('cache-control') ?? '') && /no-store/.test(ownPage.headers.get('cache-control') ?? ''), ownPage.headers.get('cache-control') ?? '');
   const before = await get('/admin/content?q=' + encodeURIComponent(T.authorDelete), admin);
   check('作者删除前内容列表含帖和回复', before.body.includes('已发布 2 条'), (before.body.match(/已发布 \d+ 条/) ?? [''])[0]);
 
