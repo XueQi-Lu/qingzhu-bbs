@@ -3,6 +3,7 @@
 // 只打本地 dev，不碰远端。
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { authorHash, signVisitor } from '../src/security.ts';
 
 const BASE = process.env.BBS_BASE ?? 'http://127.0.0.1:8787';
 const SALT = process.env.BBS_SALT ?? 'local-dev-only-insecure-salt';
@@ -19,6 +20,7 @@ const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const n = (v) => Number(v ?? 0);
 const ipOf = (x) => `198.51.100.${x}`;
 const NOW = () => Math.floor(Date.now() / 1000);
+const TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
 
 function d1(sql) {
   let out;
@@ -40,12 +42,12 @@ async function get(path, cookie = '') {
   const res = await fetch(BASE + path, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
   return { status: res.status, body: await res.text(), headers: res.headers, cookies: res.headers.getSetCookie?.() ?? [] };
 }
-async function post(path, fields, cookie = '', origin = BASE) {
+async function post(path, fields, cookie = '', origin = BASE, ip = ipOf(71)) {
   const res = await fetch(BASE + path, {
     method: 'POST', redirect: 'manual',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      'CF-Connecting-IP': ipOf(71),
+      'CF-Connecting-IP': ip,
       ...(cookie ? { Cookie: cookie } : {}),
       ...(origin ? { Origin: origin } : {}),
     },
@@ -69,7 +71,13 @@ function cookieValue(cookies, name) {
 const P = 8500;
 const RX = 8600;
 const ATT = 8700;
+const ATT_REPLY = 8701;
+const ATT_REPORT = 8470;
+const ATT_REPORT_REPLY = 8471;
 const XSS = 8536;
+const REPORT_ID = 8460;
+const REPORT_POST = 8540;
+const REPORT_REPLY = 8541;
 const T = {
   prefix: 'B52内容',
   edit: 'B52内容 02 编辑前',
@@ -80,14 +88,23 @@ const T = {
   replyEditNew: 'B52内容 回复 编辑后',
   deletePost: 'B52内容 34 待删帖',
   xss: 'B52XSS <script>alert(1)</script>',
+  authorDelete: 'B56作者删帖',
+  authorReply: 'B56作者删帖回复',
+  reportPost: 'B56举报删帖',
+  reportReply: 'B56举报删帖回复',
+  noReplyTitle: 'B52内容 33',
 };
 const ids = Array.from({ length: 36 }, (_, i) => P + i);
-const marks = [T.prefix, T.edit, T.editNew, T.ownerEdit, T.ownerEditNew, T.replyEdit, T.replyEditNew, T.deletePost, T.xss].map(q).join(',');
+const marks = [T.prefix, T.edit, T.editNew, T.ownerEdit, T.ownerEditNew, T.replyEdit, T.replyEditNew, T.deletePost, T.xss, T.authorDelete, T.authorReply, T.reportPost, T.reportReply, T.noReplyTitle].map(q).join(',');
+const AUTHOR_VID = 'e'.repeat(32);
+const AUTHOR_COOKIE = 'bbs_vid=' + encodeURIComponent(await signVisitor(SALT, AUTHOR_VID));
+const AUTHOR_HASH = await authorHash(SALT, AUTHOR_VID);
 
-d1(`DELETE FROM attachments WHERE id = ${ATT} OR target_type IN ('post','reply') AND target_id BETWEEN ${P} AND ${P + 60}`);
-d1(`DELETE FROM replies WHERE id BETWEEN ${RX} AND ${RX + 20} OR body_md LIKE 'B52内容%'`);
-d1(`DELETE FROM posts WHERE id BETWEEN ${P} AND ${P + 60} OR title LIKE 'B52内容%' OR title = ${q(T.xss)}`);
-d1(`DELETE FROM mod_log WHERE target_id BETWEEN ${P} AND ${P + 60} OR target_id BETWEEN ${RX} AND ${RX + 20}`);
+d1(`DELETE FROM attachments WHERE id IN (${ATT},${ATT_REPLY},${ATT_REPORT},${ATT_REPORT_REPLY}) OR target_type IN ('post','reply') AND target_id BETWEEN ${P} AND ${P + 60}`);
+d1(`DELETE FROM reports WHERE id = ${REPORT_ID}`);
+d1(`DELETE FROM replies WHERE id BETWEEN ${RX} AND ${RX + 20} OR body_md LIKE 'B52内容%' OR body_md LIKE 'B56%'`);
+d1(`DELETE FROM posts WHERE id BETWEEN ${P} AND ${P + 60} OR title LIKE 'B52内容%' OR title LIKE 'B56%' OR title = ${q(T.xss)}`);
+d1(`DELETE FROM mod_log WHERE target_id BETWEEN ${P} AND ${P + 60} OR target_id BETWEEN ${RX} AND ${RX + 20} OR target_id IN (${REPORT_ID},${ATT_REPORT},${ATT_REPORT_REPLY})`);
 
 const rows = [];
 for (let i = 0; i < 36; i += 1) {
@@ -142,7 +159,17 @@ const ownerPosts = [
 ];
 d1([...filteredRows, ...ownerPosts, ...extraPosts, ...seedReplies].join(';\n'));
 d1(`INSERT INTO attachments (id, target_type, target_id, r2_key, mime, bytes, created_at)
-    VALUES (${ATT}, 'post', ${P + 34}, 'b52/missing.jpg', 'image/jpeg', 10, '2026-12-02T00:00:34.000Z')`);
+    VALUES (${ATT}, 'post', ${P + 34}, 'b52/missing.jpg', 'image/jpeg', 10, '2026-12-02T00:00:34.000Z'),
+           (${ATT_REPLY}, 'reply', ${RX + 12}, 'b52/missing-reply.jpg', 'image/jpeg', 10, '2026-12-03T00:00:12.000Z')`);
+d1(`INSERT INTO posts (id, board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
+    VALUES (${REPORT_POST}, 'tea', ${q(T.reportPost)}, NULL, 'B56 举报删帖正文', 'B56举报作者', 'b56-report', 'visitor', 'b56-seed', 'approved', '2026-12-02T00:00:40.000Z', '2026-12-02T00:00:40.000Z', 1, '2026-12-03T00:00:20.000Z')`);
+d1(`INSERT INTO replies (id, post_id, body_md, author_name, author_hash, author_role, ip_hash, status, created_at, approved_at)
+    VALUES (${REPORT_REPLY}, ${REPORT_POST}, ${q(T.reportReply)}, 'B56举报回复者', 'b56-report-reply', 'visitor', 'b56-seed', 'approved', '2026-12-03T00:00:20.000Z', '2026-12-03T00:00:20.000Z')`);
+d1(`INSERT INTO attachments (id, target_type, target_id, r2_key, mime, bytes, created_at)
+    VALUES (${ATT_REPORT}, 'post', ${REPORT_POST}, 'b56/missing.jpg', 'image/jpeg', 10, '2026-12-02T00:00:40.000Z'),
+           (${ATT_REPORT_REPLY}, 'reply', ${REPORT_REPLY}, 'b56/missing-reply.jpg', 'image/jpeg', 10, '2026-12-03T00:00:20.000Z')`);
+d1(`INSERT INTO reports (id, target_type, target_id, reason, contact, status, created_at, detail, ip_hash)
+    VALUES (${REPORT_ID}, 'post', ${REPORT_POST}, 'spam', '', 'open', '2026-12-04T00:00:00.000Z', 'B56 举报测试', 'b56-report-ip')`);
 
 const login = await post('/admin/login', { key: ADMIN_KEY }, '', '');
 const admin = cookieValue(login.cookies, 'bbs_admin');
@@ -248,7 +275,57 @@ console.log('\n删除：计数、可见性与附件');
   check('主题回复一并 deleted', d1(`SELECT status FROM replies WHERE id=${RX + 12}`)[0]?.status === 'deleted');
   check('已删除主题公开 404', (await get(`/post/${P + 34}`)).status === 404);
   check('已删除主题附件 404', (await get(`/img/${ATT}`)).status === 404);
-  check('内容列表不再显示已删除主题', !(await get('/admin/content' + back, admin)).body.includes(T.deletePost));
+  check('已删除主题的回复附件也 404', (await get(`/img/${ATT_REPLY}`)).status === 404);
+  const afterDelete = await get('/admin/content' + back, admin);
+  check('内容列表不再显示已删除主题', !afterDelete.body.includes(T.deletePost));
+  check('内容列表不再显示其历史回复', !afterDelete.body.includes('B52内容 待删帖回'));
+
+  // 没有回复的帖子也必须返回明确的“已删除”，而不是把第一条回复更新的 0 变化当成结果。
+  const noReply = await post('/admin/content' + back, { op: 'delete', kind: 'post', id: String(P + 33) }, admin);
+  check('无回复主题删除 303 done=deleted', noReply.status === 303 && noReply.done === 'deleted', `${noReply.status} ${noReply.loc}`);
+  check('无回复主题状态 deleted', d1(`SELECT status FROM posts WHERE id=${P + 33}`)[0]?.status === 'deleted');
+  check('无回复主题从内容列表消失', !(await get('/admin/content' + back, admin)).body.includes(T.noReplyTitle));
+  check('正常编辑过的主题仍在 approved', d1(`SELECT status FROM posts WHERE id=${P + 2}`)[0]?.status === 'approved');
+}
+
+console.log('\n作者 / 举报删除父帖');
+{
+  const common = { _t: String(NOW() - 60), 'cf-turnstile-response': TOKEN };
+  const authorPost = await post('/submit', { intent: 'post', board: 'tea', title: T.authorDelete, body: 'B56 作者正文。', ...common }, AUTHOR_COOKIE, BASE, ipOf(80));
+  check('作者发帖 303', authorPost.status === 303, `${authorPost.status} ${authorPost.loc}`);
+  const authorId = d1(`SELECT id, author_hash FROM posts WHERE title=${q(T.authorDelete)} LIMIT 1`)[0] ?? {};
+  check('作者帖落库', n(authorId.id) > 0, JSON.stringify(authorId));
+  const authorReply = await post('/submit', { intent: 'reply', post: String(authorId.id), body: T.authorReply, ...common }, '', BASE, ipOf(81));
+  check('作者帖有回复 303', authorReply.status === 303, `${authorReply.status} ${authorReply.loc}`);
+  const replyId = d1(`SELECT id FROM replies WHERE post_id=${n(authorId.id)} ORDER BY id DESC LIMIT 1`)[0]?.id;
+  check('作者帖回复落库', n(replyId) > 0, String(replyId));
+  check('作者帖 author_hash 与 cookie 一致', authorId.author_hash === AUTHOR_HASH, `${authorId.author_hash} vs ${AUTHOR_HASH}`);
+  const before = await get('/admin/content?q=' + encodeURIComponent(T.authorDelete), admin);
+  check('作者删除前内容列表含帖和回复', before.body.includes('已发布 2 条'), (before.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+
+  const authorDelete = await post('/delete', { kind: 'post', id: String(authorId.id) }, AUTHOR_COOKIE, BASE, ipOf(82));
+  check('作者删父帖 303', authorDelete.status === 303, `${authorDelete.status} ${authorDelete.loc}`);
+  const afterPost = d1(`SELECT status, reply_count, last_reply_at FROM posts WHERE id=${n(authorId.id)}`)[0] ?? {};
+  check('作者删父帖后帖子 deleted', afterPost.status === 'deleted', String(afterPost.status));
+  check('作者删父帖后计数清零', n(afterPost.reply_count) === 0 && afterPost.last_reply_at === null, JSON.stringify(afterPost));
+  check('作者删父帖后回复也 deleted', d1(`SELECT status FROM replies WHERE id=${n(replyId)}`)[0]?.status === 'deleted');
+  const after = await get('/admin/content?q=' + encodeURIComponent(T.authorDelete), admin);
+  check('作者删父帖后回复不出现', after.body.includes('已发布 0 条') && !after.body.includes(T.authorReply), (after.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+  check('作者删父帖后帖子公开 404', (await get(`/post/${n(authorId.id)}`)).status === 404);
+
+  // 举报处理删除父帖：同样要软删所属回复并隐藏附件。
+  const reportBefore = await get('/admin/content?q=' + encodeURIComponent(T.reportPost), admin);
+  check('举报删除前内容列表含帖和回复', reportBefore.body.includes('已发布 2 条'), (reportBefore.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+  const reportDelete = await post('/admin', { id: String(REPORT_ID), action: 'delete_target' }, admin, BASE, ipOf(83));
+  check('举报删除目标 303', reportDelete.status === 303, `${reportDelete.status} ${reportDelete.loc}`);
+  check('举报删除后帖子 deleted', d1(`SELECT status FROM posts WHERE id=${REPORT_POST}`)[0]?.status === 'deleted');
+  check('举报删除后回复 deleted', d1(`SELECT status FROM replies WHERE id=${REPORT_REPLY}`)[0]?.status === 'deleted');
+  check('举报已结案', d1(`SELECT status FROM reports WHERE id=${REPORT_ID}`)[0]?.status === 'handled');
+  const reportAfter = await get('/admin/content?q=' + encodeURIComponent(T.reportPost), admin);
+  check('举报删除后回复不出现', reportAfter.body.includes('已发布 0 条') && !reportAfter.body.includes(T.reportReply), (reportAfter.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+  check('举报删除后帖子公开 404', (await get(`/post/${REPORT_POST}`)).status === 404);
+  check('举报删除后帖子附件 404', (await get(`/img/${ATT_REPORT}`)).status === 404);
+  check('举报删除后回复附件 404', (await get(`/img/${ATT_REPORT_REPLY}`)).status === 404);
 }
 
 console.log('\n权限与日志');
@@ -264,10 +341,11 @@ console.log('\n权限与日志');
 }
 
 // 清场（保留 fixture 只读数据）
-d1(`DELETE FROM attachments WHERE id=${ATT}`);
-d1(`DELETE FROM replies WHERE id BETWEEN ${RX} AND ${RX + 20} OR body_md LIKE 'B52内容%'`);
-d1(`DELETE FROM posts WHERE id BETWEEN ${P} AND ${P + 60} OR title LIKE 'B52内容%' OR title = ${q(T.xss)}`);
-d1(`DELETE FROM mod_log WHERE target_id BETWEEN ${P} AND ${P + 60} OR target_id BETWEEN ${RX} AND ${RX + 20}`);
+d1(`DELETE FROM attachments WHERE id IN (${ATT},${ATT_REPLY},${ATT_REPORT},${ATT_REPORT_REPLY})`);
+d1(`DELETE FROM reports WHERE id = ${REPORT_ID}`);
+d1(`DELETE FROM replies WHERE id BETWEEN ${RX} AND ${RX + 20} OR body_md LIKE 'B52内容%' OR body_md LIKE 'B56%'`);
+d1(`DELETE FROM posts WHERE id BETWEEN ${P} AND ${P + 60} OR title LIKE 'B52内容%' OR title LIKE 'B56%' OR title = ${q(T.xss)}`);
+d1(`DELETE FROM mod_log WHERE target_id BETWEEN ${P} AND ${P + 60} OR target_id BETWEEN ${RX} AND ${RX + 20} OR target_id IN (${REPORT_ID},${ATT_REPORT},${ATT_REPORT_REPLY})`);
 
 console.log(`\n=== 断言 ${pass} 通过 / ${fails.length} 失败 ===`);
 if (fails.length) { for (const f of fails) console.log('  - ' + f); process.exitCode = 1; }

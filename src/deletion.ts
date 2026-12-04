@@ -54,9 +54,13 @@ export async function handleDelete(env: Env, request: Request): Promise<Response
     if (status !== 'deleted') {
       await env.BBS_DB.batch([
         env.BBS_DB.prepare(
-          `UPDATE posts SET status = 'deleted', updated_at = ?1
+          `UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1
             WHERE id = ?2 AND author_hash = ?3 AND status IN ('pending', 'approved')`,
         ).bind(nowIso, id, aHash),
+        env.BBS_DB.prepare(
+          `UPDATE replies SET status = 'deleted', updated_at = ?1
+            WHERE post_id = ?2 AND status IN ('pending', 'approved')`,
+        ).bind(nowIso, id),
         env.BBS_DB.prepare(
           `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at, ip_hash)
            VALUES ('delete', 'post', ?1, 'author', 'self', ?2, ?3)`,

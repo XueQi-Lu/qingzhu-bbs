@@ -5,7 +5,7 @@
 
 > **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
 >
-> **B5 本地状态（2026-12-05）**：B5.1–B5.5 已在本地完成并提交，**未推送、未部署**；新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`）。线上代码与资源仍以上方 B4.16 状态为准。
+> **B5 分支状态（2026-12-05）**：B5.1–B5.6 已提交并推送到 `b5-admin-identity`；**未合并 `main`、未部署**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
 
 ## 规则怎么定的
 
@@ -186,7 +186,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **回归**：`check:admin` **153 / 0**（登录双 cookie、站长分区发帖/回复、置顶/精华、无 Turnstile、访客越权拒绝等 14 条）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **793**；`tsc` 干净。
 - **状态**：代码已合并（`main 7282cb7`），随 Pages `1994c83e` 上线；本阶段无新增迁移。
 
-## B5 管理员身份与完整内容管理（2026-12-05，本地）
+## B5 管理员身份与完整内容管理（2026-12-05，分支）
 
 ### B5.1 身份模型
 
@@ -215,9 +215,16 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **审计**：`mod_log` 增加 `actor_name`；审核/公告/置顶/加精/编辑/删除/站长发布/登录/退出/身份开关都带操作者、目标、时间、`ip_hash` 和原因。站长内容编辑/删除记 `owner_edit`/`owner_delete`。
 - **导航**：`待审核 / 内容管理 / 站长发帖 / 身份模式 / 管理日志`；`/admin/log` 只读显示最近 100 条。后台仍是 SSR、原生表单、零自有 JS、`no-store`、`noindex`。
 
-**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **54 / 0**、`check:admin-identity` **56 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
+### B5.6 删除一致性
 
-**状态**：本地完成，未推送、未部署；生产 D1 仍是 `0001–0010`。新增迁移需要部署时按账本顺序单独应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
+- `/admin/content` 的回复查询同时要求 `replies.status='approved'` 与父帖 `posts.status='approved'`，删除父帖后历史回复不再出现在后台已发布列表。
+- 作者 `/delete`、举报 `delete_target`、后台内容删除三条路径都会软删父帖的所属回复并清零 `reply_count`/`last_reply_at`；不物理删除历史内容。
+- `deleteContentPost()` 的返回值改为反映帖子本身的更新结果，而不是第一条回复更新；无回复帖子删除也返回明确成功。
+- 新增作者删除、举报删除、后台删除、无回复删除及帖子/回复附件 404 断言；`check:admin-content` 现 **81 / 0**。
+
+**本轮实测**：`check:admin` **169 / 0**、`check:admin-content` **81 / 0**、`check:admin-identity` **56 / 0**、`check:local` 104、`check:write` 135、`check:security` 57、`check:thread` 36、`check:reports` 125、`check:media` 79；`check:injection` 43 与 `check:lexicon` 61 本轮未重跑（未改对应模块）。`tsc` 干净。以上均为本地 D1，不是生产实测。
+
+**状态**：已推送至 `b5-admin-identity`，**未合并 `main`、未部署**；生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。新增迁移需要部署时按账本顺序单独应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
 
 ## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 
@@ -565,11 +572,12 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B4.14 | 静态 CSS/JS/favicon 改带版本文件名，绕开按路径缓存 | 完成（4c9d12d 已上线）。local 104；总 771 |
 | B4.15 | 站长发文 `/admin/write`：固定署名、直接过审、发布即置顶/精华 | 已上线（随 B4.16）。admin 139；总 779 |
 | B4.16 | 站长全站公开表单：`bbs_owner` 会话、分区发主题/回复、固定署名/置顶 | 已上线（main 7282cb7 / Pages 1994c83e）。admin 153；总 793 |
-| B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 本地完成，未推送。`0011` 仅本地；admin 158 |
-| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 本地完成，未推送。admin-content 54 |
-| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 本地完成，未推送。`0012` 仅本地；identity 56 |
-| B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 本地完成，未推送。admin 169 |
-| B5.5 | 后台导航整理与日志页 | 本地完成，未推送 |
+| B5.1 | `author_role`、历史日志回填、统一站长写入、站长徽标 | 已推 `b5-admin-identity`，未合并 main。`0011` 仅本地；admin 158 |
+| B5.2 | `/admin/content` 全量查询/筛选/分页、编辑/删除/置顶/加精 | 已推分支，未合并。admin-content 81（B5.6 后） |
+| B5.3 | 登录默认匿名、站长身份开关、`admin_sessions`、退出撤销 | 已推分支，未合并。`0012` 仅本地；identity 56 |
+| B5.4 | `mod_log.actor_name`、管理员动作审计、`/admin/log` | 已推分支，未合并。admin 169 |
+| B5.5 | 后台导航整理与日志页 | 已推分支，未合并 |
+| B5.6 | 回复查询要求父帖 approved；三条删除路径软删回复；删除返回值修正 | 已推分支，未合并。admin-content 81 |
 | M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。

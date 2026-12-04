@@ -319,7 +319,18 @@ export async function resolveReport(
       if (targetType === 'post') {
         stmts.push(
           db
-            .prepare(`UPDATE posts SET status = 'deleted', updated_at = ?1 WHERE id = ?2 AND status IN ('pending', 'approved')`)
+            .prepare(
+              `UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1
+                WHERE id = ?2 AND status IN ('pending', 'approved')`,
+            )
+            .bind(nowIso, targetId),
+        );
+        stmts.push(
+          db
+            .prepare(
+              `UPDATE replies SET status = 'deleted', updated_at = ?1
+                WHERE post_id = ?2 AND status IN ('pending', 'approved')`,
+            )
             .bind(nowIso, targetId),
         );
       } else {

@@ -134,6 +134,7 @@ const CONTENT_BASE = `
     JOIN boards b ON b.id = p.board_id
     LEFT JOIN attachments a ON a.target_type = 'reply' AND a.target_id = r.id
    WHERE r.status = 'approved'
+     AND p.status = 'approved'
      AND (?1 = 'all' OR ?1 = 'reply')
      AND (?2 = '' OR p.board_id = ?2)
      AND (?3 = 'all' OR r.author_role = ?3)
@@ -261,12 +262,12 @@ export async function deleteContentPost(
   nowIso: string,
   ipH: string,
 ): Promise<boolean> {
-  const [res] = await db.batch([
+  const [, postRes] = await db.batch([
     db.prepare(`UPDATE replies SET status = 'deleted', updated_at = ?1 WHERE post_id = ?2 AND status IN ('pending', 'approved')`).bind(nowIso, id),
     db.prepare(`UPDATE posts SET status = 'deleted', reply_count = 0, last_reply_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'approved'`).bind(nowIso, id),
     logStmt(db, action, 'post', id, 'admin_content', nowIso, ipH),
   ]);
-  return (res?.meta.changes ?? 0) > 0;
+  return (postRes?.meta.changes ?? 0) > 0;
 }
 
 export async function deleteContentReply(
@@ -463,9 +464,10 @@ export async function handleContent(env: Env, request: Request): Promise<Respons
 
   if (op === 'delete') {
     const action = item.author_role === 'owner' ? 'owner_delete' : 'delete';
-    if (kind === 'post') await deleteContentPost(env.BBS_DB, id, action, nowIso, ipH);
-    else await deleteContentReply(env.BBS_DB, id, action, nowIso, ipH);
-    return redirect(`/admin/content${contentHref(f, { done: 'deleted' })}`);
+    const ok = kind === 'post'
+      ? await deleteContentPost(env.BBS_DB, id, action, nowIso, ipH)
+      : await deleteContentReply(env.BBS_DB, id, action, nowIso, ipH);
+    return redirect(`/admin/content${contentHref(f, ok ? { done: 'deleted' } : { e: 'missing' })}`);
   }
 
   if (op === 'pin' || op === 'feature') {

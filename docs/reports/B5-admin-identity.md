@@ -2,7 +2,7 @@
 
 日期：2026-12-05
 范围：`personal-bbs` 本地实现与本地 D1 验收。
-状态：**本地完成，未推送、未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
+状态：**已推送至 `b5-admin-identity`，未合并 `main`，未部署**；生产 D1 仍为 `0001–0010`，没有执行远端迁移。
 
 ## 1. 迁移
 
@@ -44,6 +44,13 @@
 - 管理员编辑保持 `approved`，重新清洗并扫描词表；只改内容/标记，不改原作者姓名、哈希、角色。
 - 站长可以后台选开放板块发主题；公开站长表单可回复自己的或其他人的已发布主题，固定署名、无 Turnstile、无访客额度桶。
 
+## 3.1 B5.6 删除一致性
+
+- `/admin/content` 的回复查询同时要求 `replies.status='approved'` 和父帖 `posts.status='approved'`；父帖删除后，回复不再出现在后台已发布内容列表。
+- 作者 `/delete`、举报 `delete_target`、后台 `/admin/content` 删除三条路径都会软删父帖的所属回复，并清零 `reply_count`/`last_reply_at`；不物理删除历史内容。
+- `deleteContentPost()` 的返回值改为读取帖子更新结果（batch 中第二条），不再把第一条回复更新的 `0 changes` 当成失败。
+- 删除父帖后，帖子和回复的附件通过 `/img` 都是 404；没有回复的帖子删除也返回明确的 `done=deleted`。
+
 ## 4. 审计
 
 `mod_log` 继续作为唯一操作日志，新增 `actor_name`。记录：
@@ -71,7 +78,7 @@
 - 从空库 `npm run db:reset:local` 成功应用 `0001–0012`。
 - `npm run typecheck`：通过。
 - `check:admin`：**169 / 0**
-- `check:admin-content`：**54 / 0**
+- `check:admin-content`：**81 / 0**
 - `check:admin-identity`：**56 / 0**
 - `check:local`：104 / 0
 - `check:write`：135 / 0
@@ -81,7 +88,7 @@
 - `check:media`：79 / 0
 - `check:injection` 43、`check:lexicon` 61 本轮未重跑（未改对应模块）。
 
-专项覆盖包括：0011 历史回填、登录默认匿名、会话落库、身份开关、关闭后旧 cookie 失效、退出撤销、过期会话、角色字段伪造、站长回复他人主题、内容全量分页/筛选、编辑保持作者、删除计数、附件不可见、跨源拒绝和 `actor_name`。
+专项覆盖包括：0011 历史回填、登录默认匿名、会话落库、身份开关、关闭后旧 cookie 失效、退出撤销、过期会话、角色字段伪造、站长回复他人主题、内容全量分页/筛选、编辑保持作者、删除计数、附件不可见、跨源拒绝、`actor_name`，以及 B5.6 的作者/举报/后台三条父帖删除路径、无回复删除和删除后回复查询。
 
 ## 7. 已知问题与暂缓
 
@@ -97,7 +104,7 @@
 
 - 迁移：`migrations/0011_admin_identity.sql`、`migrations/0012_admin_sessions.sql`
 - 身份/写入：`src/owner-identity.ts`、`src/owner-write.ts`、`src/author.ts`、`src/write.ts`、`src/owner.ts`、`src/security.ts`
-- 管理/会话：`src/admin.ts`、`src/admin-session.ts`、`src/admin-identity.ts`、`src/admin-content.ts`、`src/admin-log.ts`、`src/admin-nav.ts`、`src/moderation.ts`
+- 管理/会话：`src/admin.ts`、`src/admin-session.ts`、`src/admin-identity.ts`、`src/admin-content.ts`、`src/admin-log.ts`、`src/admin-nav.ts`、`src/moderation.ts`、`src/deletion.ts`
 - 读模型/展示：`src/queries.ts`、`src/pages.ts`、`src/render.ts`
 - 路由：`functions/admin/{content,identity,log,logout,write}.ts`、`functions/admin/image/[id].ts`、`functions/owner/submit.ts`
 - 资产：`public/assets/bbs.20261204-b5.1.css`、`public/favicon.20261204-b5.1.*`、`public/404.html`
