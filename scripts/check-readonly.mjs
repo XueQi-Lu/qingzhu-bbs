@@ -33,6 +33,7 @@ async function get(path, method = 'GET') {
   check('全站公告在', r.body.includes('全站公告') && r.body.includes('入站须知'));
   check('主页有跑马灯', r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
+  check('静态 CSS 带版本号', r.body.includes('/assets/bbs.css?v='));
 }
 
 // ---------------------------------------------------------------- 板块页

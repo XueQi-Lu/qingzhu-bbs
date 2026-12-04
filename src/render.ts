@@ -25,6 +25,8 @@ export function esc(value: unknown): string {
 }
 
 const PAGE_BINARY = binaryChars(40000);
+/** 改样式时同步 bump；线上静态资源可能被 CDN 缓存，URL 换版本才会立即取新。 */
+const ASSET_VERSION = '20261204-b4.8';
 
 export interface PageInput {
   title: string;
@@ -49,7 +51,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:url" content="${esc(canonical)}">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="/assets/bbs.css">
+<link rel="stylesheet" href="/assets/bbs.css?v=${ASSET_VERSION}">
 </head>
 <body>
 ${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">${PAGE_BINARY}</div>`}
