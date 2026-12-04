@@ -235,6 +235,7 @@ function writeFormHtml(
     : '';
   const action = write.owner ? '/owner/submit' : '/submit';
   const encType = write.owner ? '' : ' enctype="multipart/form-data"';
+  const submitLabel = write.owner ? (form.intent === 'post' ? '直接发布' : '直接回复') : form.submit;
 
   return `<details class="write"${form.intent === 'reply' ? ' id="reply-form"' : ''}>
 <summary><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(form.summary)}</span></summary>
@@ -261,7 +262,7 @@ ${ownerFlags}
   </div>
 </div>
 <noscript><p class="dim">${write.owner ? '确认弹窗和工具栏需要 JS；读帖不受影响。' : '确认弹窗和人机验证需要 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。'}</p></noscript>
-<button type="button" data-confirm-open>${esc(form.submit)}</button>
+<button type="button" data-confirm-open>${esc(submitLabel)}</button>
 <p class="dim small">${write.owner ? `站长模式：以 ${esc(OWNER_NAME)} 署名直接发布；可勾选置顶/精华。` : `全匿名：系统按浏览器 cookie 分配一个武侠风别名，同一浏览器稳定；没有昵称输入。${esc(policy)} 不会公开 IP 与设备信息。`}</p>
 </form>
 <script src="/assets/compose.${ASSET_VERSION}.js" defer></script>
