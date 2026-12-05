@@ -74,16 +74,24 @@ function closed(reason: string): Response {
 }
 
 /** 表单值只回显到 URL 的固定片段里（我们自己的枚举），用户可控文本一律不进 HTML。 */
-function loginFormHtml(notice: string): string {
-  return `<h1>审核台</h1>
-${notice}
-<form method="post" action="/admin/login" class="wform">
-<p><label for="k">口令</label><br>
-<input id="k" type="password" name="key" autocomplete="off" required maxlength="256"></p>
-<p><button class="btn" type="submit">进来</button></p>
-</form>
-<p class="dim small">会话 8 小时过期，只在 /admin 下发送；退出即失效。</p>
-<p><a href="/">← 回主板</a></p>`;
+function loginFormHtml(heading: string, subtitle: string, notice: string): string {
+  return `<div class="login-wrap">
+<section class="login-card">
+  <div class="login-bar"><span>管理员入口</span><span>ADMIN</span></div>
+  <div class="login-body">
+    <h1>${esc(heading)}</h1>
+    <p class="dim">${esc(subtitle)}</p>
+    ${notice}
+    <form method="post" action="/admin/login" class="wform login-form">
+      <label for="k">口令</label>
+      <input id="k" type="password" name="key" autocomplete="off" required maxlength="256">
+      <button class="btn" type="submit">进来</button>
+    </form>
+    <p class="login-meta">会话 8 小时过期，只在 /admin 下发送；退出即失效。</p>
+    <p class="login-back"><a href="/">← 回主板</a></p>
+  </div>
+</section>
+</div>`;
 }
 
 async function loginPage(env: Env, status: number, noticeCode: string): Promise<Response> {
@@ -91,7 +99,12 @@ async function loginPage(env: Env, status: number, noticeCode: string): Promise<
   if (!gate.open) return closed(gate.reason);
   const text = noticeCode === 'bad' ? '口令不对。' : noticeCode === 'throttle' ? '试太多次了，等一会儿再来。' : '';
   return adminHtml(
-    page({ title: '登录 · 审核台', path: '/admin/login', noindex: true, body: loginFormHtml(text ? `<p class="notice err">${esc(text)}</p>` : '') }),
+    page({
+      title: '登录 · 审核台',
+      path: '/admin/login',
+      noindex: true,
+      body: loginFormHtml('审核台', '输入审核口令。', text ? `<p class="notice err">${esc(text)}</p>` : ''),
+    }),
     status,
   );
 }
@@ -106,14 +119,7 @@ function unauthorized(): Response {
       title: '401 · 先看口令',
       path: '/admin',
       noindex: true,
-      body: `<h1>401</h1>
-<p class="dim">这里需要审核口令。</p>
-<form method="post" action="/admin/login" class="wform">
-<p><label for="k">口令</label><br>
-<input id="k" type="password" name="key" autocomplete="off" required maxlength="256"></p>
-<p><button class="btn" type="submit">进来</button></p>
-</form>
-<p><a href="/">← 回主板</a></p>`,
+      body: loginFormHtml('401 · 先看口令', '这里需要审核口令。', ''),
     }),
     401,
   );
