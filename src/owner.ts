@@ -60,10 +60,6 @@ function writePage(boards: Board[]): string {
   return `<h1>站长发帖</h1>
 ${adminNav('write')}
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
-<div class="admin-write-head">
-  <p class="dim small">固定以 ${esc(OWNER_NAME)} 署名，直接过审；置顶/精华随文章一起生效。</p>
-  <p class="hero-tags"><span class="tag">固定署名</span><span class="tag">跳过待审</span><span class="tag">支持 Markdown</span></p>
-</div>
 <form method="post" action="/admin/write" class="wform admin-write-form">
   <div class="admin-write-main">
     <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
