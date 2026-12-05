@@ -75,7 +75,7 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
   <span class="row-idx">${String(i + 1).padStart(2, '0')}</span>
   <a class="t" href="/b/${esc(bd.id)}">${boardIcon(bd.id)}${esc(bd.name)}</a>
   <span class="row-tags"><span class="tag">${bd.threads} 帖</span>${bd.locked ? '<span class="tag">只读</span>' : ''}</span>
-  <span class="meta">${esc(bd.tagline)}</span>
+  <span class="meta">${esc(bd.notice || bd.tagline)}</span>
 </li>`,
         )
         .join('\n')
