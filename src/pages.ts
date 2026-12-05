@@ -40,7 +40,7 @@ function heroHtml(): string {
 
 function flagsHtml(pinned: boolean, featured: boolean): string {
   return (
-    (pinned ? '<span class="badge pin" title="置顶" aria-label="置顶">▲</span>' : '') +
+    (pinned ? '<span class="badge pin" title="置顶" aria-label="置顶">顶</span>' : '') +
     (featured ? '<span class="badge feature" title="精华" aria-label="精华">★</span>' : '')
   );
 }

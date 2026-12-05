@@ -312,7 +312,7 @@ ${posts.length
   ? posts
       .map(
         (p) => `<div class="flagrow">
-<span class="flag-title"><a href="/post/${p.id}">${p.pinned ? '<span class="badge pin" title="置顶">▲</span>' : ''}${p.featured ? '<span class="badge feature" title="精华">★</span>' : ''}${esc(p.title)}</a> <span class="dim small">#${p.id} · ${esc(boardNames.get(p.board_id) ?? p.board_id)} · ${p.reply_count} 回</span></span>
+<span class="flag-title"><a href="/post/${p.id}">${p.pinned ? '<span class="badge pin" title="置顶">顶</span>' : ''}${p.featured ? '<span class="badge feature" title="精华">★</span>' : ''}${esc(p.title)}</a> <span class="dim small">#${p.id} · ${esc(boardNames.get(p.board_id) ?? p.board_id)} · ${p.reply_count} 回</span></span>
 <form method="post" action="/admin" class="actbar">
 <input type="hidden" name="op" value="post_flag">
 <input type="hidden" name="id" value="${p.id}">
