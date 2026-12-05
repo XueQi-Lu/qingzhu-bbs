@@ -74,20 +74,18 @@ function closed(reason: string): Response {
 }
 
 /** 表单值只回显到 URL 的固定片段里（我们自己的枚举），用户可控文本一律不进 HTML。 */
-function loginFormHtml(heading: string, subtitle: string, notice: string): string {
+function loginFormHtml(heading: string, notice: string): string {
   return `<div class="login-wrap">
 <section class="login-card">
   <div class="login-bar"><span>管理员入口</span><span>ADMIN</span></div>
   <div class="login-body">
     <h1>${esc(heading)}</h1>
-    <p class="dim">${esc(subtitle)}</p>
     ${notice}
     <form method="post" action="/admin/login" class="wform login-form">
       <label for="k">口令</label>
       <input id="k" type="password" name="key" autocomplete="off" required maxlength="256">
-      <button class="btn" type="submit">进来</button>
+      <button class="btn" type="submit">登录</button>
     </form>
-    <p class="login-meta">会话 8 小时过期，只在 /admin 下发送；退出即失效。</p>
     <p class="login-back"><a href="/">← 回主板</a></p>
   </div>
 </section>
@@ -103,7 +101,7 @@ async function loginPage(env: Env, status: number, noticeCode: string): Promise<
       title: '登录 · 审核台',
       path: '/admin/login',
       noindex: true,
-      body: loginFormHtml('审核台', '输入审核口令。', text ? `<p class="notice err">${esc(text)}</p>` : ''),
+      body: loginFormHtml('审核台登录', text ? `<p class="notice err">${esc(text)}</p>` : ''),
     }),
     status,
   );
@@ -119,7 +117,7 @@ function unauthorized(): Response {
       title: '401 · 先看口令',
       path: '/admin',
       noindex: true,
-      body: loginFormHtml('401 · 先看口令', '这里需要审核口令。', ''),
+      body: loginFormHtml('审核台登录', ''),
     }),
     401,
   );

@@ -405,10 +405,10 @@ function unauthorized(): Response {
       title: '401 · 先看口令',
       path: '/admin/content',
       noindex: true,
-      body: `<h1>401</h1><p class="dim">这里需要审核口令。</p>
+      body: `<h1>401</h1>
 <form method="post" action="/admin/login" class="wform"><p><label for="k">口令</label><br>
 <input id="k" type="password" name="key" autocomplete="off" required maxlength="256"></p>
-<p><button class="btn" type="submit">进来</button></p></form>
+<p><button class="btn" type="submit">登录</button></p></form>
 <p><a href="/">← 回主板</a></p>`,
     }),
     401,
