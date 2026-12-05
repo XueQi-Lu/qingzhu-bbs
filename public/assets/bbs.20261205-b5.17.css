@@ -1485,6 +1485,8 @@ mark {
 }
 .content-row .actbar { margin: 0.2rem 0 0; }
 .adminlog .row { grid-template-columns: 1fr auto; }
+.adminlog .row .t { grid-column: 1; grid-row: 1; }
+.adminlog .row .meta { grid-column: 2; grid-row: 1; text-align: right; }
 
 /* B5.10：审核台两列；已过审内容在右侧 */
 .shell.admin-shell {
