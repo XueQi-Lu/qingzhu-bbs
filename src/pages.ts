@@ -223,12 +223,10 @@ function writeFormHtml(
     : form.intent === 'post'
       ? '主题会按规则审核或自动发布；发布后仍可编辑，编辑会重新进入待审。'
       : '回复会按规则审核或自动发布；发布后仍可编辑，编辑会重新进入待审。';
-  const policy = '图片/链接/命中词先审；干净内容自动发布。';
   const imageField = write.owner
     ? '<p class="dim small">站长发文暂不含图片。</p>'
     : write.mediaOpen
-      ? `<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>
-<p class="dim small">JPEG/PNG/WebP/GIF，单张 ≤ 2 MB；JPEG/PNG 的 EXIF/GPS 会在服务端剥掉，WebP/GIF 原样存储。</p>`
+      ? '<label>图片（可选）<input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"></label>'
       : '<p class="dim small">图片上传暂未开放（缺少 R2 绑定）。</p>';
   const ownerFlags = write.owner && form.intent === 'post'
     ? '<p class="checks"><label><input type="checkbox" name="pinned" value="1"> 置顶</label><label><input type="checkbox" name="featured" value="1"> 精华</label></p>'
@@ -263,7 +261,6 @@ ${ownerFlags}
 </div>
 <noscript><p class="dim">${write.owner ? '确认弹窗和工具栏需要 JS；读帖不受影响。' : '确认弹窗和人机验证需要 JS；工具栏也需要 JS，不点也能手写 Markdown。读帖不受影响。'}</p></noscript>
 <button type="button" data-confirm-open>${esc(submitLabel)}</button>
-<p class="dim small">${write.owner ? `站长模式：以 ${esc(OWNER_NAME)} 署名直接发布；可勾选置顶/精华。` : `全匿名：系统按浏览器 cookie 分配一个武侠风别名，同一浏览器稳定；没有昵称输入。${esc(policy)} 不会公开 IP 与设备信息。`}</p>
 </form>
 <script src="/assets/compose.${ASSET_VERSION}.js" defer></script>
 </details>`;
