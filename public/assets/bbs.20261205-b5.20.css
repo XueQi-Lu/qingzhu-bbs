@@ -1132,7 +1132,7 @@ mark {
   color: var(--void);
   font-family: var(--mono);
   line-height: 1;
-  vertical-align: baseline;
+  vertical-align: middle;
 }
 
 .badge.pin {
