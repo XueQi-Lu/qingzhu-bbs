@@ -31,6 +31,17 @@ const ACTION_LABEL: Record<string, string> = {
 
 type Row = Record<string, unknown>;
 
+const LOG_PAGE_SIZE = 10;
+
+function pagerHtml(pageNow: number, pages: number): string {
+  if (pages <= 1) return '';
+  const links: string[] = [];
+  for (let p = Math.max(1, pageNow - 3); p <= Math.min(pages, pageNow + 3); p += 1) {
+    links.push(p === pageNow ? `<span class="now">${p}</span>` : `<a href="/admin/log?page=${p}">${p}</a>`);
+  }
+  return `<p class="pager">${links.join(' ')}</p>`;
+}
+
 export async function handleAdminLog(env: Env, request: Request): Promise<Response> {
   if (!adminEnabled(env).open) {
     return adminHtml(page({ title: '503', path: '/admin/log', noindex: true, body: '<h1>503</h1><p class="dim">审核台暂未开放。</p>' }), 503);
@@ -42,10 +53,14 @@ export async function handleAdminLog(env: Env, request: Request): Promise<Respon
     return adminHtml(page({ title: '405', path: '/admin/log', noindex: true, body: '<h1>405</h1><p class="dim">日志页只接受 GET。</p>' }), 405, { Allow: 'GET' });
   }
 
+  const countRow = await env.BBS_DB.prepare('SELECT COUNT(*) AS n FROM mod_log').first<Row>();
+  const total = Number(countRow?.n ?? 0);
+  const pages = Math.max(1, Math.ceil(total / LOG_PAGE_SIZE));
+  const pageNow = Math.min(Math.max(1, Math.trunc(Number(new URL(request.url).searchParams.get('page')) || 1)), pages);
   const rows = await env.BBS_DB.prepare(
     `SELECT id, action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash
-       FROM mod_log ORDER BY id DESC LIMIT 100`,
-  ).all<Row>();
+       FROM mod_log ORDER BY id DESC LIMIT ?1 OFFSET ?2`,
+  ).bind(LOG_PAGE_SIZE, (pageNow - 1) * LOG_PAGE_SIZE).all<Row>();
   const items = rows.results.map((r) => {
     const action = String(r.action ?? '');
     const label = ACTION_LABEL[action] ?? action;
@@ -58,8 +73,9 @@ export async function handleAdminLog(env: Env, request: Request): Promise<Respon
 
   const body = `<h1>管理日志</h1>
 ${adminNav('log')}
-<p class="dim small">最近 100 条操作；IP 只显示哈希前 16 位，不存原始 IP。访客与系统的动作保留原语义。</p>
+<p class="dim small">第 ${pageNow} / ${pages} 页，共 ${total} 条；每页 ${LOG_PAGE_SIZE} 条。IP 只显示哈希前 16 位，不存原始 IP。</p>
 ${items ? `<ul class="list adminlog">${items}</ul>` : '<p class="dim">（还没有日志）</p>'}
+${pagerHtml(pageNow, pages)}
 <p><a href="/admin">← 回审核台</a></p>`;
   return adminHtml(page({ title: '管理日志 · 审核台', path: '/admin/log', noindex: true, body }));
 }

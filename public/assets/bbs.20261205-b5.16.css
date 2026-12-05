@@ -1203,6 +1203,21 @@ mark {
   resize: vertical;
 }
 
+/* 公告页：压缩行高，分区公告双列排列 */
+.notice-form { margin: 0; }
+.notice-form textarea { min-height: 3.4rem; }
+.notice-form .btn { margin-top: 0.15rem; }
+.notice-form-site { margin-bottom: 1rem; }
+.notice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .notice-grid { grid-template-columns: 1fr; }
+}
+
 .flagrow {
   display: flex;
   flex-wrap: wrap;
@@ -1298,6 +1313,8 @@ mark {
   background: var(--paper);
   color: var(--void);
   border-color: var(--paper);
+  font-size: 0.78rem;
+  padding: 0.14rem 0.45rem;
 }
 .reply-item.is-op {
   border-top-color: var(--paper);

@@ -16,23 +16,25 @@ function noticeHtml(siteNotice: string, boards: Board[], message = ''): string {
   return `<h1>公告</h1>
 ${adminNav('notice')}
 ${message}
-<form method="post" action="/admin/notice" class="noticeform">
+<form method="post" action="/admin/notice" class="noticeform notice-form notice-form-site">
 <input type="hidden" name="op" value="site">
-<label>全站公告<textarea name="notice" rows="3" maxlength="${NOTICE_MAX}">${esc(siteNotice)}</textarea></label>
+<label>全站公告<textarea name="notice" rows="2" maxlength="${NOTICE_MAX}">${esc(siteNotice)}</textarea></label>
 <button class="btn" type="submit">保存全站公告</button>
 </form>
 <h2>分区公告</h2>
 <p class="dim small">每块板块一段纯文本公告，显示在板块页顶部；留空即撤下。</p>
+<div class="notice-grid">
 ${boards
   .map(
-    (b) => `<form method="post" action="/admin/notice" class="noticeform">
+    (b) => `<form method="post" action="/admin/notice" class="noticeform notice-form">
 <input type="hidden" name="op" value="board">
 <input type="hidden" name="board" value="${esc(b.id)}">
-<label>${esc(b.name)}<textarea name="notice" rows="3" maxlength="${NOTICE_MAX}">${esc(b.notice)}</textarea></label>
+<label>${esc(b.name)}<textarea name="notice" rows="2" maxlength="${NOTICE_MAX}">${esc(b.notice)}</textarea></label>
 <button class="btn" type="submit">保存分区公告</button>
 </form>`,
   )
-  .join('\n')}`;
+  .join('\n')}
+</div>`;
 }
 
 function closed(): Response {
