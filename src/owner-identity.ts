@@ -1,4 +1,4 @@
-export const OWNER_NAME = 'Lu Xueqi';
+export const OWNER_NAME = '陆雪琪';
 /** 站长内容的内部身份标记；不是登录凭证，不能用于任何权限判断。 */
 export const OWNER_HASH = 'owner';
 

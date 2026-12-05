@@ -11,7 +11,7 @@
 - `posts`、`replies` 增加 `author_role TEXT NOT NULL DEFAULT 'visitor'`，只允许 `visitor|owner`。
 - 按 `mod_log` 的 `owner_publish`/`owner_reply` 回填历史站长内容：
   - 对应行改 `author_role='owner'`；
-  - 统一 `author_name='Lu Xueqi'`、`author_hash='owner'`。
+  - 统一 `author_name='Lu Xueqi'`、`author_hash='owner'`（历史迁移按当时名字；当前新内容使用陆雪琪）。
 - 只有作者名字相同、没有 owner 日志的内容不认定为站长。
 - 新增角色索引，供后台内容筛选使用。
 
@@ -92,7 +92,7 @@
 
 - 未登录仍可读、发帖、回复、举报、编辑/删除自己的内容。
 - 别名仍由 `bbs_vid` 稳定分配；普通访客看不到彼此真实身份。
-- 访客表单里 `author_role=owner`、`author_hash=owner`、`author_name=Lu Xueqi` 等字段全部被忽略。
+- 访客表单里 `author_role=owner`、`author_hash=owner`、`author_name=陆雪琪` 等字段全部被忽略。
 - 原有 `/submit`、`/edit`、`/delete`、`/report` 路径未改。
 
 ## 6. 验收结果（本地 D1）

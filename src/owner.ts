@@ -74,7 +74,7 @@ ${adminNav('write')}
     </section>
     <section class="admin-write-card">
       <h2>署名</h2>
-      <p>${esc(OWNER_NAME)} <span class="tag role-owner">站长</span></p>
+      <p>${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></p>
       <p class="dim small">作者身份由服务端固定，不经过匿名别名。</p>
     </section>
     <button class="btn admin-write-submit" type="submit">发布文章</button>

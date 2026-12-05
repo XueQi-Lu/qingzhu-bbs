@@ -143,7 +143,7 @@ Cookie 属性：
 
 - `bbs_vid`：`Path=/`、`HttpOnly`、`SameSite=Lax`、一年；生产强制 `Secure`。
 - `bbs_admin`：`Path=/admin`、`HttpOnly`、`SameSite=Strict`、8 小时；生产强制 `Secure`，前台和 `/submit` 收不到。签名为 `session_id.exp.mac`，服务端还要查 `admin_sessions` 是否过期/撤销。
-- `bbs_owner`：**不再在登录时自动下发**；必须在审核台开启站长身份后才发，`Path=/`、`HttpOnly`、`SameSite=Lax`、随当前会话过期；生产强制 `Secure`。签名为 `session_id.exp.mac`，且服务端要求同一会话 `owner_mode=1`；关闭身份、退出、会话过期或轮换 `ADMIN_KEY` 后旧 cookie 立即失效。它只允许以 `Lu Xueqi` 在公开页发主题/回复（`/owner/submit`），不是审核台会话。
+- `bbs_owner`：**不再在登录时自动下发**；必须在审核台开启站长身份后才发，`Path=/`、`HttpOnly`、`SameSite=Lax`、随当前会话过期；生产强制 `Secure`。签名为 `session_id.exp.mac`，且服务端要求同一会话 `owner_mode=1`；关闭身份、退出、会话过期或轮换 `ADMIN_KEY` 后旧 cookie 立即失效。它只允许以 `陆雪琪` 在公开页发主题/回复（`/owner/submit`），不是审核台会话。
 
 管理员会话：
 

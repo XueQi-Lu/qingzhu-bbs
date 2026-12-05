@@ -65,7 +65,7 @@ const statements = rows.map((r) => {
   // 正文原样搬，summary 不拼进去——搬家不该改内容。
   // ip_hash 用常量 'import'：限流查询在 M-B2 里会排除它，否则今天日期的导入会占掉额度。
   return `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, status, created_at, approved_at)
-VALUES ('log', ${quote(r.title)}, ${quote(r.slug)}, ${quote(r.body)}, 'Lu Xueqi', NULL, 'import', 'approved', ${quote(`${r.date}T12:00:00.000Z`)}, ${quote(`${r.date}T12:00:00.000Z`)})
+VALUES ('log', ${quote(r.title)}, ${quote(r.slug)}, ${quote(r.body)}, '陆雪琪', NULL, 'import', 'approved', ${quote(`${r.date}T12:00:00.000Z`)}, ${quote(`${r.date}T12:00:00.000Z`)})
 ON CONFLICT (slug) DO NOTHING;`;
 });
 

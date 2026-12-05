@@ -180,7 +180,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 ## B4.16 站长全站发帖/回复（2026-12-04，已上线）
 
-- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」，**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。**B5.3 已改为登录默认匿名，`bbs_owner` 只在手动开启站长身份后下发；本节保留 B4.16 当时行为。**
+- **站长公开身份**：登录审核台时额外发 `bbs_owner`（Path=/、HttpOnly、SameSite=Lax、8 小时；生产 Secure，HMAC 用 ADMIN_KEY）。它只授权「以 Lu Xueqi 在公开页发帖/回复」（后续已改名陆雪琪），**不授予审核台权限**；`bbs_admin` 仍然只在 `/admin` 下发送。退出或轮换 ADMIN_KEY 会让它失效。**B5.3 已改为登录默认匿名，`bbs_owner` 只在手动开启站长身份后下发；本节保留 B4.16 当时行为。**
 - **公开页站长表单**：`buildWriteCtx` 验证 `bbs_owner` 后，任意开放板块/帖子出现站长版表单，固定署名、无 Turnstile、直接 approved；主题可勾置顶/精华，回复支持引用/层级。表单提交到 `/owner/submit`，访客仍走原 `/submit` + Turnstile + 匿名别名。
 - **边界**：只读板块（藏经阁）仍不可发；回复目标必须 approved 且板块开放；访客的 `bbs_owner` 不存在时 `/owner/submit` 返回 401；写 `mod_log(owner_publish/owner_reply)`。
 - **回归**：`check:admin` **153 / 0**（登录双 cookie、站长分区发帖/回复、置顶/精华、无 Turnstile、访客越权拒绝等 14 条）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **793**；`tsc` 干净。
@@ -193,7 +193,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **数据库**：`0011_admin_identity.sql` 给 `posts`/`replies` 加 `author_role`，默认 `visitor`，只允许 `visitor|owner`。
 - **历史回填**：只认 `mod_log` 的 `owner_publish`/`owner_reply`；对应的帖/回复改为 `owner`，并统一到 `OWNER_NAME`/`OWNER_HASH`。同名但没有日志的内容保持 `visitor`，不按名字猜。
 - **统一写入**：`src/owner-write.ts` 是 `/admin/write` 与 `/owner/submit` 的唯一站长 SQL 入口；两条路径都写 `author_role='owner'`，内容与日志尽量同批。`OWNER_HASH` 只是内容标记，不做登录或权限判断。
-- **展示**：`src/author.ts` 依据数据库 `author_role` 输出 `Lu Xueqi [站长]`；首页最新、板块列表、帖子楼主、回复楼层和引用都覆盖。`楼主` 徽标仍独立保留。
+- **展示**：`src/author.ts` 依据数据库 `author_role` 输出 `陆雪琪 天琊剑主`；首页最新、板块列表、帖子楼主、回复楼层和引用都覆盖。`楼主` 徽标仍独立保留。
 - **兼容**：普通访客仍走 `bbs_vid`、武侠别名和自动审核；访客插入显式写 `author_role='visitor'`，表单里的角色字段一律忽略。
 
 ### B5.2 内容管理
@@ -251,7 +251,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 
 - **不引入访客账号**：站长继续用 `/admin` 的 `ADMIN_KEY` 会话；后台新增「写文章（望月台）」入口 `/admin/write`。
-- **固定署名**：文章以 `OWNER_NAME = Lu Xueqi` 落库，`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。**B5.1 已按 `mod_log` 证据把历史站长文章统一回填为 `author_hash='owner'`、`author_role='owner'`。**
+- **固定署名**：文章以当时的 `OWNER_NAME = Lu Xueqi` 落库（现为陆雪琪），`author_hash = NULL`，不再经过匿名别名；正文 Markdown 仍走公开页的转义/链接规则。**B5.1 已按 `mod_log` 证据把历史站长文章统一回填为 `author_hash='owner'`、`author_role='owner'`。**
 - **直接发布**：文章 `status='approved'`，不走先审；表单里的「置顶 / 精华」勾选直接写 `posts.pinned/featured`，编辑后台不用再补点。
 - **审计**：写 `mod_log(action='owner_publish', actor='admin')`；文章落在望月台（无 slug，地址是 `/post/<id>`）。
 - **回归**：`check:admin` **139 / 0**（新增站长发文 8 条：未登录 401、固定署名、直接 approved、置顶/精华、公开可见、板块置顶徽标等）；`check:local` 104、`security` 57、`injection` 43、`write` 135、`reports` 125、`media` 79、`thread` 36；`lexicon` 61 未重跑。合计 **779**；`tsc` 干净。

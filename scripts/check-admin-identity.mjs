@@ -55,11 +55,11 @@ console.log('\n0011 历史身份回填');
   try {
     d1File(dir, './migrations/0001_init.sql');
     d1Dir(dir, `INSERT INTO posts (id, board_id, title, body_md, author_name, author_hash, ip_hash, status, created_at)
-                VALUES (1, 'tea', 'legacy-owner', 'x', 'Lu Xueqi', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z'),
-                       (2, 'tea', 'legacy-name-only', 'x', 'Lu Xueqi', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z')`);
+                VALUES (1, 'tea', 'legacy-owner', 'x', '陆雪琪', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z'),
+                       (2, 'tea', 'legacy-name-only', 'x', '陆雪琪', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z')`);
     d1Dir(dir, `INSERT INTO replies (id, post_id, body_md, author_name, author_hash, ip_hash, status, created_at)
-                VALUES (1, 1, 'owner reply', 'Lu Xueqi', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z'),
-                       (2, 1, 'visitor reply', 'Lu Xueqi', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z')`);
+                VALUES (1, 1, 'owner reply', '陆雪琪', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z'),
+                       (2, 1, 'visitor reply', '陆雪琪', NULL, 'x', 'approved', '2026-12-01T00:00:00.000Z')`);
     d1Dir(dir, `INSERT INTO mod_log (action, target_type, target_id, actor, reason, created_at)
                 VALUES ('owner_publish', 'post', 1, 'admin', 'owner', '2026-12-01T00:00:00.000Z'),
                        ('owner_reply', 'reply', 1, 'admin', 'owner', '2026-12-01T00:00:00.000Z')`);
@@ -172,7 +172,7 @@ let adminPost = 0;
   check('后台发文落 tech + owner 角色', row.board_id === 'tech' && row.author_role === 'owner' && row.author_hash === 'owner', JSON.stringify(row));
   check('后台发文直接 approved', row.status === 'approved', String(row.status));
   const log = d1(`SELECT actor_name FROM mod_log WHERE action='owner_publish' AND target_type='post' AND target_id=${adminPost}`)[0] ?? {};
-  check('owner_publish 日志带 actor_name', log.actor_name === 'Lu Xueqi', String(log.actor_name));
+  check('owner_publish 日志带 actor_name', log.actor_name === '陆雪琪', String(log.actor_name));
 }
 
 // ---------------------------------------------------------------- 开启站长身份 + 公开发帖/回复
@@ -199,7 +199,7 @@ let visitorPost = 0;
   check('站长公开发帖 303', res.status === 303, `${res.status} ${res.loc}`);
   const row = d1(`SELECT id, author_name, author_hash, author_role, status FROM posts WHERE title = ${q(T.ownerPost)} LIMIT 1`)[0] ?? {};
   ownerPost = n(row.id);
-  check('角色由服务端决定，忽略表单 author_role/name/hash', row.author_role === 'owner' && row.author_name === 'Lu Xueqi' && row.author_hash === 'owner', JSON.stringify(row));
+  check('角色由服务端决定，忽略表单 author_role/name/hash', row.author_role === 'owner' && row.author_name === '陆雪琪' && row.author_hash === 'owner', JSON.stringify(row));
   check('站长帖直接 approved', row.status === 'approved', String(row.status));
 
   const rr = await post('/owner/submit', {
@@ -209,15 +209,15 @@ let visitorPost = 0;
   check('站长公开回复 303', rr.status === 303, `${rr.status} ${rr.loc}`);
   const reply = d1(`SELECT id, author_name, author_hash, author_role, status FROM replies WHERE post_id=${ownerPost} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   const replyId = n(reply.id);
-  check('站长回复同样固定 owner', reply.author_role === 'owner' && reply.author_name === 'Lu Xueqi' && reply.author_hash === 'owner', JSON.stringify(reply));
+  check('站长回复同样固定 owner', reply.author_role === 'owner' && reply.author_name === '陆雪琪' && reply.author_hash === 'owner', JSON.stringify(reply));
   check('站长回复 approved', reply.status === 'approved', String(reply.status));
 
   const quote = await post('/owner/submit', { intent: 'reply', post: String(ownerPost), parent: String(replyId), body: T.ownerQuote }, ownerCookie, BASE, ipOf(90));
   check('站长引用回复 303', quote.status === 303, String(quote.status));
   const page = await get(`/post/${ownerPost}`);
-  check('帖子页显示站长徽标', page.body.includes('role-owner">站长') && page.body.includes('role-owner'));
+  check('帖子页显示站长徽标', page.body.includes('role-owner">天琊剑主') && page.body.includes('role-owner'));
   check('回复与引用都带站长徽标', (page.body.match(/role-owner/g) ?? []).length >= 4, String((page.body.match(/role-owner/g) ?? []).length));
-  check('引用块保留父楼作者', page.body.includes('reply-quote') && page.body.includes('Lu Xueqi'));
+  check('引用块保留父楼作者', page.body.includes('reply-quote') && page.body.includes('陆雪琪'));
 }
 
 // ---------------------------------------------------------------- 访客伪造身份
@@ -226,14 +226,14 @@ console.log('\n访客不能伪造站长');
   const countBefore = d1(`SELECT COUNT(*) AS n FROM posts`)[0]?.n ?? 0;
   const denied = await post('/owner/submit', {
     intent: 'post', board: 'tea', title: T.forgedOwner, body: 'B53 伪造站长正文。',
-    author_role: 'owner', author_hash: 'owner', author_name: 'Lu Xueqi',
+    author_role: 'owner', author_hash: 'owner', author_name: '陆雪琪',
   }, '', BASE, ipOf(91));
   check('没有 bbs_owner 的 /owner/submit 401', denied.status === 401, String(denied.status));
   check('伪造请求没有落库', n(d1(`SELECT COUNT(*) AS n FROM posts`)[0]?.n) === n(countBefore), String(d1(`SELECT COUNT(*) AS n FROM posts`)[0]?.n));
 
   const visitor = await post('/submit', {
     intent: 'post', board: 'tea', title: T.visitorTamper, body: 'B53 访客正文。',
-    author_role: 'owner', author_hash: 'owner', author_name: 'Lu Xueqi',
+    author_role: 'owner', author_hash: 'owner', author_name: '陆雪琪',
     _t: String(now() - 60), 'cf-turnstile-response': TOKEN,
   }, '', BASE, ipOf(92));
   check('访客提交 303', visitor.status === 303, `${visitor.status} ${visitor.loc}`);
@@ -242,7 +242,7 @@ console.log('\n访客不能伪造站长');
   const row = d1(`SELECT id, author_name, author_hash, author_role FROM posts WHERE title=${q(T.visitorTamper)} LIMIT 1`)[0] ?? {};
   visitorPost = n(row.id);
   check('访客字段被忽略，角色仍 visitor', row.author_role === 'visitor', String(row.author_role));
-  check('访客名字仍是系统别名', row.author_name !== 'Lu Xueqi' && row.author_hash !== 'owner', `${row.author_name}/${row.author_hash}`);
+  check('访客名字仍是系统别名', row.author_name !== '陆雪琪' && row.author_hash !== 'owner', `${row.author_name}/${row.author_hash}`);
   const authorPage = await get(`/post/${visitorPost}`, visitorCookie);
   const authorCache = authorPage.headers.get('cache-control') ?? '';
   check('访客作者页 private/no-store', /private/.test(authorCache) && /no-store/.test(authorCache), authorCache);
@@ -253,7 +253,7 @@ console.log('\n访客不能伪造站长');
   const other = await post('/owner/submit', { intent: 'reply', post: String(visitorPost), body: T.ownerOtherReply }, ownerCookie, BASE, ipOf(90));
   check('站长回复他人主题 303', other.status === 303, `${other.status} ${other.loc}`);
   const otherReply = d1(`SELECT author_name, author_hash, author_role FROM replies WHERE post_id=${visitorPost} ORDER BY id DESC LIMIT 1`)[0] ?? {};
-  check('回复他人主题仍固定 owner', otherReply.author_name === 'Lu Xueqi' && otherReply.author_hash === 'owner' && otherReply.author_role === 'owner', JSON.stringify(otherReply));
+  check('回复他人主题仍固定 owner', otherReply.author_name === '陆雪琪' && otherReply.author_hash === 'owner' && otherReply.author_role === 'owner', JSON.stringify(otherReply));
 }
 
 // ---------------------------------------------------------------- 关闭身份 + 会话撤销 + 过期
@@ -289,18 +289,18 @@ console.log('\n关闭身份、退出撤销与过期');
 console.log('\n审计 actor_name 与管理日志');
 {
   const ownerLog = d1(`SELECT actor_name FROM mod_log WHERE action='owner_publish' AND target_id=${ownerPost}`)[0] ?? {};
-  check('owner_publish 记录 Lu Xueqi', ownerLog.actor_name === 'Lu Xueqi', String(ownerLog.actor_name));
+  check('owner_publish 记录 陆雪琪', ownerLog.actor_name === '陆雪琪', String(ownerLog.actor_name));
   const idLogs = d1(`SELECT action, actor_name FROM mod_log WHERE action IN ('identity_enable','identity_disable') ORDER BY id DESC LIMIT 2`);
-  check('身份开关有审计', idLogs.length === 2 && idLogs.every((r) => r.actor_name === 'Lu Xueqi'), JSON.stringify(idLogs));
+  check('身份开关有审计', idLogs.length === 2 && idLogs.every((r) => r.actor_name === '陆雪琪'), JSON.stringify(idLogs));
   const loginLog = d1(`SELECT actor_name FROM mod_log WHERE action='login' ORDER BY id DESC LIMIT 1`)[0] ?? {};
-  check('登录审计带 actor_name', loginLog.actor_name === 'Lu Xueqi', String(loginLog.actor_name));
+  check('登录审计带 actor_name', loginLog.actor_name === '陆雪琪', String(loginLog.actor_name));
   const ok3 = await login(ipOf(93));
   const adminPage = await get('/admin', ok3.admin);
   check('管理导航含内容/公告/发帖/日志', adminPage.body.includes('href="/admin/content"') && adminPage.body.includes('href="/admin/notice"') && adminPage.body.includes('href="/admin/write"') && adminPage.body.includes('href="/admin/log"'), '');
   check('导航不再重复身份模式/写文章入口', !adminPage.body.includes('/admin#identity') && (adminPage.body.match(/href="\/admin\/write"/g) ?? []).length === 1, '');
   const logPage = await get('/admin/log', ok3.admin);
   check('管理日志页 200', logPage.status === 200, String(logPage.status));
-  check('日志页识别管理员名字', logPage.body.includes('Lu Xueqi'));
+  check('日志页识别管理员名字', logPage.body.includes('陆雪琪'));
   check('日志页 no-store', (logPage.headers.get('cache-control') ?? '') === 'no-store');
   check('后台页面仍零自有 JS', !adminPage.body.includes('<script') && !logPage.body.includes('<script'));
   await post('/admin/logout', {}, ok3.admin, BASE, ipOf(93));
