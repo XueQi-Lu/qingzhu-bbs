@@ -34,7 +34,6 @@
   --dim: rgb(255 255 255 / 0.5);
   --faint: rgb(255 255 255 / 0.28);
   --owner: #d32f2f;
-  --owner-badge: #a8d8ea;
   --feature: #b8860b;
   --mono: 'JetBrains Mono', 'Fusion Pixel 12px', 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', ui-monospace, SFMono-Regular, Menlo, monospace;
   --display: 'VT323', 'Fusion Pixel 12px', 'Segoe UI Symbol', 'Apple Symbols', ui-monospace, monospace;
@@ -1423,9 +1422,9 @@ mark {
 
 /* B5：站长徽标 / 后台导航 / 内容管理 */
 .tag.role-owner {
-  border-color: var(--owner-badge);
-  color: var(--void);
-  background: var(--owner-badge);
+  border-color: var(--owner);
+  color: var(--paper);
+  background: var(--owner);
   font-weight: 700;
   font-size: 0.82rem;
   padding: 0.08rem 0.32rem;
