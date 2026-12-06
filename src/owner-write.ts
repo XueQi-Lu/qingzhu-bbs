@@ -26,6 +26,19 @@ export interface OwnerReplyInput {
   nowIso: string;
 }
 
+export interface AnonymousPostInput {
+  boardId: string;
+  title: string;
+  body: string;
+  authorName: string;
+  authorHash: string;
+  flags: string | null;
+  flagLevel: number;
+  ipHash: string;
+  nowIso: string;
+  actorName: string;
+}
+
 /** 发主题：正文直接 approved，角色固定 owner；内容与日志同一批写入。 */
 export async function publishOwnerPost(db: D1Database, input: OwnerPostInput): Promise<number> {
   const [insert] = await db.batch([
@@ -41,6 +54,28 @@ export async function publishOwnerPost(db: D1Database, input: OwnerPostInput): P
          VALUES ('owner_publish', 'post', last_insert_rowid(), 'admin', ?3, 'owner', ?1, ?2)`,
       )
       .bind(input.nowIso, input.ipHash, OWNER_NAME),
+  ]);
+  return Number(insert?.meta.last_row_id ?? 0);
+}
+
+/**
+ * 后台匿名暖场帖：作者角色仍是 visitor，显示名由随机访客 id 生成，
+ * 公开页与普通匿名帖完全一致；后台动作不走访客限流与待审队列。
+ */
+export async function publishAnonymousPost(db: D1Database, input: AnonymousPostInput): Promise<number> {
+  const [insert] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, nick_hash, status, created_at, approved_at, pinned, featured, flags, flag_level)
+         VALUES (?1, ?2, NULL, ?3, ?4, ?5, 'visitor', ?6, NULL, 'approved', ?7, ?7, 0, 0, ?8, ?9)`,
+      )
+      .bind(input.boardId, input.title, input.body, input.authorName, input.authorHash, input.ipHash, input.nowIso, input.flags, input.flagLevel),
+    db
+      .prepare(
+        `INSERT INTO mod_log (action, target_type, target_id, actor, actor_name, reason, created_at, ip_hash)
+         VALUES ('anonymous_publish', 'post', last_insert_rowid(), 'admin', ?3, 'admin_warmup', ?1, ?2)`,
+      )
+      .bind(input.nowIso, input.ipHash, input.actorName),
   ]);
   return Number(insert?.meta.last_row_id ?? 0);
 }

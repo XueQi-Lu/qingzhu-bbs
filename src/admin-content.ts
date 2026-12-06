@@ -9,6 +9,7 @@ import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
 import { authorLabel } from './author';
 import { adminNav } from './admin-nav';
+import { boardClass, boardTag } from './board-tag';
 import { flagsJson, scan, scanSubmission } from './lexicon';
 import { LIMITS, cleanBody, cleanOneLine } from './write';
 import { clientIp, ipHash, sameOrigin } from './security';
@@ -335,10 +336,10 @@ function actionsHtml(item: ContentItem, f: ContentFilters): string {
 function itemHtml(item: ContentItem, f: ContentFilters): string {
   const type = item.kind === 'post' ? '主题' : `回复 · 楼 #${item.post_id}`;
   const quote = item.kind === 'reply' && item.parent_reply_id ? ` · 引用 #${item.parent_reply_id}` : '';
-  return `<article class="content-row">
-<div class="content-head"><span class="tag">${type}</span> <a href="${esc(itemHref(item))}">${esc(item.title)}</a>${item.kind === 'reply' ? ` <span class="dim small">#${item.id}</span>` : ''}${quote}</div>
+  return `<article class="content-row ${boardClass(item.board_id)}">
+<div class="content-head"><span class="tag">${type}</span> ${boardTag(item.board_id, item.board_name)} <a href="${esc(itemHref(item))}">${esc(item.title)}</a>${item.kind === 'reply' ? ` <span class="dim small">#${item.id}</span>` : ''}${quote}</div>
 <div class="content-body">${esc(excerpt(item.body_md))}</div>
-<p class="meta">${authorLabel(item.author_name, item.author_role)} · ${esc(item.board_name)} · ${esc(fmt(item.created_at))} · ${item.kind === 'post' ? `${item.reply_count} 回` : `回复 #${item.id}`}</p>
+<p class="meta">${authorLabel(item.author_name, item.author_role)} · ${esc(fmt(item.created_at))} · ${item.kind === 'post' ? `${item.reply_count} 回` : `回复 #${item.id}`}</p>
 ${actionsHtml(item, f)}
 </article>`;
 }

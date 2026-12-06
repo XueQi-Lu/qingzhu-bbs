@@ -52,6 +52,7 @@ import {
 } from './moderation';
 import { reasonLabel, targetHref } from './reports';
 import { adminNav } from './admin-nav';
+import { boardTag } from './board-tag';
 
 /** 口令只有管理员知道，猜中的概率≈0，所以限流是为了挡住「脚本一直撞」而不是「撞对」。 */
 const LOGIN_WINDOW_MS = 15 * 60_000;
@@ -316,7 +317,7 @@ ${posts.length
   ? posts
       .map(
         (p) => `<div class="flagrow">
-<span class="flag-title"><a href="/post/${p.id}">${p.pinned ? '<span class="badge pin" title="置顶">顶</span>' : ''}${p.featured ? '<span class="badge feature" title="精华">★</span>' : ''}${esc(p.title)}</a> <span class="dim small">#${p.id} · ${esc(boardNames.get(p.board_id) ?? p.board_id)} · ${p.reply_count} 回</span></span>
+<span class="flag-title"><a href="/post/${p.id}">${p.pinned ? '<span class="badge pin" title="置顶">顶</span>' : ''}${p.featured ? '<span class="badge feature" title="精华">★</span>' : ''}${esc(p.title)}</a> <span class="dim small">#${p.id} · ${boardTag(p.board_id, boardNames.get(p.board_id) ?? p.board_id)} · ${p.reply_count} 回</span></span>
 <form method="post" action="/admin" class="actbar">
 <input type="hidden" name="op" value="post_flag">
 <input type="hidden" name="id" value="${p.id}">
@@ -340,7 +341,7 @@ function itemHtml(item: QueueItem, filters: QueueFilters, boardNames: Map<string
       : `<a class="dim" href="/post/${item.post_id}">看所在楼</a>`;
   return `<article class="qcard l${flags.level}">
 <h2 class="qhead">${marked(item.title || '（无标题）', terms)}</h2>
-<p class="meta"><span class="num">${esc(where)}</span> · ${esc(boardNames.get(item.board_id) ?? item.board_id)} · ${esc(item.author_name)} · <time datetime="${esc(item.created_at)}">${esc(fmt(item.created_at))}</time> ${link}</p>
+<p class="meta"><span class="num">${esc(where)}</span> · ${boardTag(item.board_id, boardNames.get(item.board_id) ?? item.board_id)} · ${esc(item.author_name)} · <time datetime="${esc(item.created_at)}">${esc(fmt(item.created_at))}</time> ${link}</p>
 ${chips(flags)}
 <div class="qbody">${marked(item.body_md, terms)}</div>
 ${item.image_id ? `<img class="qimg" src="/admin/image/${item.image_id}" alt="待审图片" loading="lazy">` : ''}

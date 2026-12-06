@@ -192,7 +192,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 
 - **数据库**：`0011_admin_identity.sql` 给 `posts`/`replies` 加 `author_role`，默认 `visitor`，只允许 `visitor|owner`。
 - **历史回填**：只认 `mod_log` 的 `owner_publish`/`owner_reply`；对应的帖/回复改为 `owner`，并统一到 `OWNER_NAME`/`OWNER_HASH`。同名但没有日志的内容保持 `visitor`，不按名字猜。
-- **统一写入**：`src/owner-write.ts` 是 `/admin/write` 与 `/owner/submit` 的唯一站长 SQL 入口；两条路径都写 `author_role='owner'`，内容与日志尽量同批。`OWNER_HASH` 只是内容标记，不做登录或权限判断。
+- **统一写入**：`src/owner-write.ts` 是后台发帖与 `/owner/submit` 的唯一 SQL 入口；站长路径写 `author_role='owner'`，后台匿名暖场写 `author_role='visitor'`，内容与日志尽量同批。`OWNER_HASH` 只是内容标记，不做登录或权限判断。
 - **展示**：`src/author.ts` 依据数据库 `author_role` 输出 `陆雪琪 天琊剑主`；首页最新、板块列表、帖子楼主、回复楼层和引用都覆盖。`楼主` 徽标仍独立保留。
 - **兼容**：普通访客仍走 `bbs_vid`、武侠别名和自动审核；访客插入显式写 `author_role='visitor'`，表单里的角色字段一律忽略。
 
@@ -214,7 +214,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 ### B5.4/B5.5 审计与后台导航
 
 - **审计**：`mod_log` 增加 `actor_name`；审核/公告/置顶/加精/编辑/删除/站长发布/登录/退出/身份开关都带操作者、目标、时间、`ip_hash` 和原因。站长内容编辑/删除记 `owner_edit`/`owner_delete`。
-- **导航**：`待审核 / 内容管理 / 站长发帖 / 身份模式 / 管理日志`；`/admin/log` 只读显示最近 100 条。后台仍是 SSR、原生表单、零自有 JS、`no-store`、`noindex`。
+- **导航**：`待审核 / 内容管理 / 发帖 / 公告 / 管理日志`；`/admin/write` 同时提供站长署名与匿名暖场两种栏位，发布后留在后台；内容列表和队列按板块显示色标。`/admin/log` 只读显示最近 100 条。后台仍是 SSR、原生表单、零自有 JS、`no-store`、`noindex`。
 
 ### B5.6 删除一致性
 
@@ -247,6 +247,13 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 **测试口径**：本轮实际执行 `check:admin` **196 / 0** 和 `tsc`；B5.8 实际执行 `check:admin-identity` **65 / 0**；`check:admin-content` **82 / 0**、`check:reports` 125 / 0 等为之前本地结果，未在 B5.9 重跑。`check:injection` 43、`check:lexicon` 61 未重跑。以上均为本地 D1，不是生产实测。
 
 **状态**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`，**PR 未合并**。Cloudflare Pages PR 预览已部署成功；**Production Pages 未部署新版本**。生产 D1 仍是 `0001–0010`，`0011`/`0012` 仍待应用。完整报告见 [B5 管理员身份与内容管理](docs/reports/B5-admin-identity.md)。
+
+### B5.10 后台发帖与分区色标
+
+- `/admin/write` 发布后不再跳前台，改为 `?done=owner|anonymous&id=…` 留在后台，并给出「查看帖子」链接。
+- 同页新增「匿名访客」栏位：管理员会话下以随机武侠别名直接发布，`author_role='visitor'`，写 `anonymous_publish` 审计；公开页与普通匿名帖一致。
+- 待审队列、已过审列表、内容管理都显示板块色标；内容列表另加左侧色条。静态资源版本升到 `b5.22`。
+- **回归**：`check:admin` **209 / 0**、`check:admin-identity` **66 / 0**、`check:admin-content` **83 / 0**、`check:local` **104 / 0**；`tsc` 干净。均为本地 D1，不是生产实测。
 
 ## B4.15 站长发文与发布即置顶（2026-12-04，已上线）
 

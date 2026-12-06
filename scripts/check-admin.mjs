@@ -291,11 +291,14 @@ console.log('\n站长发文');
   d1(`DELETE FROM posts WHERE title = ${q(title)}`);
   const form = await get('/admin/write', admin, ipOf(14));
   check('站长发文页 200', form.status === 200 && form.body.includes('name="pinned"') && form.body.includes('陆雪琪'), String(form.status));
+  check('后台同时提供匿名暖场栏位', form.body.includes('匿名访客') && form.body.includes('value="anonymous"'), '');
   const anon = await get('/admin/write');
   check('未登录不能发文', anon.status === 401, String(anon.status));
   const res = await post('/admin/write', { board: 'log', title, body: '站长文章正文。', pinned: '1', featured: '1' }, { cookie: admin, ip: ipOf(14), origin: BASE });
-  check('站长发文 303', res.status === 303, `${res.status} ${res.loc}`);
+  check('站长发文 303 回后台', res.status === 303 && res.path === '/admin/write' && res.done === 'owner', `${res.status} ${res.loc}`);
   const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const back = await get(`/admin/write?done=owner&id=${row.id}`, admin, ipOf(14));
+  check('站长发文后后台给查看链接', back.status === 200 && back.body.includes('已以站长身份发布') && back.body.includes(`href="/post/${row.id}"`), String(back.status));
   check('直接 approved，不走待审', row.status === 'approved', String(row.status));
   check('固定署名 陆雪琪', row.author_name === '陆雪琪', String(row.author_name));
   check('站长文章 author_role=owner / author_hash=owner', row.author_role === 'owner' && row.author_hash === 'owner', `${row.author_role}/${row.author_hash}`);
@@ -312,6 +315,32 @@ console.log('\n站长发文');
     d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
     d1(`DELETE FROM posts WHERE id = ${row.id}`);
   }
+}
+
+// ---------------------------------------------------------------- 后台匿名暖场帖
+console.log('\n后台匿名暖场帖');
+{
+  const title = 'admin验收匿名暖场';
+  d1(`DELETE FROM posts WHERE title = ${q(title)}`);
+  const res = await post('/admin/write', {
+    op: 'anonymous', board: 'tea', title, body: '普通访客视角的暖场正文。',
+    author_name: '伪造名', author_role: 'owner', author_hash: 'owner',
+  }, { cookie: admin, ip: ipOf(14), origin: BASE });
+  check('匿名发帖 303 回后台', res.status === 303 && res.path === '/admin/write' && res.done === 'anonymous', `${res.status} ${res.loc}`);
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  check('后台匿名帖直接 approved', row.status === 'approved', String(row.status));
+  check('匿名帖作者是 visitor，不接受表单伪造', row.author_role === 'visitor' && row.author_name !== '伪造名' && row.author_hash !== 'owner', JSON.stringify(row));
+  check('匿名帖落了一个真实访客哈希', /^[0-9a-f]{64}$/.test(String(row.author_hash)), String(row.author_hash));
+  const log = d1(`SELECT actor, actor_name, reason FROM mod_log WHERE action='anonymous_publish' AND target_type='post' AND target_id=${row.id}`)[0] ?? {};
+  check('匿名发布有 admin 审计', log.actor === 'admin' && log.actor_name === '陆雪琪' && log.reason === 'admin_warmup', JSON.stringify(log));
+  const back = await get(`/admin/write?done=anonymous&id=${row.id}`, admin, ipOf(14));
+  check('发布后留在后台并给查看链接', back.status === 200 && back.body.includes('已作为匿名访客发布') && back.body.includes(`href="/post/${row.id}"`), String(back.status));
+  const pub = await get(`/post/${row.id}`);
+  check('匿名帖公开页不显示站长徽标', pub.status === 200 && pub.body.includes(title) && !pub.body.includes('role-owner'), String(pub.status));
+  const content = await get(`/admin/content?q=${encodeURIComponent(title)}`, admin, ipOf(14));
+  check('内容管理显示分区色标与左侧色条', content.body.includes('board-tag board-tea') && content.body.includes('content-row board-tea'));
+  d1(`DELETE FROM mod_log WHERE target_type = 'post' AND target_id = ${row.id}`);
+  d1(`DELETE FROM posts WHERE id = ${row.id}`);
 }
 
 // ---------------------------------------------------------------- 站长在全站发帖/回复
@@ -387,6 +416,7 @@ console.log('\n队列：排序、高亮、过滤');
   check('每条动作都带 kind 与 id', all.body.includes('name="kind"') && all.body.includes('name="id"'));
   // 上一轮实拍抓到的两类问题：板块过滤把「全板块」渲染成空链接、时间还是裸 ISO。
   check('板块过滤显示板块名，全板块不是空链接', all.body.includes('>全板块<') && all.body.includes('>静竹轩<'), (all.body.match(/class="filters">[\s\S]{0,120}/) ?? [''])[0]);
+  check('队列里的板块带颜色标签', all.body.includes('board-tag board-tea'), (all.body.match(/class="board-tag[^"]*"/) ?? [''])[0]);
   const labels = [...all.body.matchAll(/<time[^>]*>([^<]*)</g)].map((m) => m[1]);
   check('时间按 UTC+8 渲染、不给裸 ISO（与前台同一套 fmt）', labels.length >= 6 && labels.every((s) => /^\d{4}\D\d{1,2}\D\d{1,2}\D\d{2}:\d{2}$/.test(s)), `${labels.length} 个标签，首个：${labels[0] ?? '无'}`);
   check('头部统计与库里一致', all.body.includes('待审 4 帖 / 2 回复'), (all.body.match(/待审 \d+ 帖 \/ \d+ 回复/) ?? [''])[0]);

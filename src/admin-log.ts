@@ -13,6 +13,7 @@ const ACTION_LABEL: Record<string, string> = {
   auto_approve: '自动放行',
   owner_publish: '站长发布',
   owner_reply: '站长回复',
+  anonymous_publish: '匿名暖场发布',
   owner_edit: '站长内容编辑',
   owner_delete: '站长内容删除',
   pin: '置顶',

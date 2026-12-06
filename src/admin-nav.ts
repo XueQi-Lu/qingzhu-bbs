@@ -4,7 +4,7 @@ const ITEMS: Record<AdminNavKey, string> = {
   queue: '待审核',
   content: '内容管理',
   notice: '公告',
-  write: '站长发帖',
+  write: '发帖',
   log: '管理日志',
 };
 

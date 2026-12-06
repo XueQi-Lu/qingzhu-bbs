@@ -1,18 +1,21 @@
 /**
- * 站长发文（B4.15）。不是访客账号：复用审核台的 ADMIN_KEY 会话，
- * 固定署名 OWNER_NAME，直接 approved；置顶/精华在发布时勾选。
- * 文章落在望月台；正文仍走公开页的 Markdown 渲染与链接规则。
+ * 后台发帖（B4.15 / B5.10）。复用审核台的管理员会话：
+ *   - 站长署名：固定 OWNER_NAME，直接 approved，可勾选置顶/精华；
+ *   - 匿名暖场：随机武侠别名，author_role 仍是 visitor，直接 approved。
+ * 两种入口都在 /admin/write，POST 后留在后台并给出查看链接。
  */
 import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
-import { getAdminSession, getOwnerSession } from './admin-session';
+import { ADMIN_ACTOR_NAME, getAdminSession, getOwnerSession } from './admin-session';
 import { OWNER_NAME } from './owner-identity';
-import { publishOwnerPost, publishOwnerReply } from './owner-write';
+import { publishAnonymousPost, publishOwnerPost, publishOwnerReply } from './owner-write';
 import { getBoard, listBoards } from './queries';
 import { adminNav } from './admin-nav';
 import { ASSET_VERSION, adminHtml, esc, page, redirect, tooLarge, unsupportedType } from './render';
 import { toolbarHtml } from './pages';
-import { clientIp, ipHash, sameOrigin } from './security';
+import { authorHash, clientIp, ipHash, newVisitorId, requireSalt, sameOrigin } from './security';
+import { aliasFor } from './alias';
+import { flagsJson, scanSubmission } from './lexicon';
 import { cleanBody, cleanOneLine, LIMITS } from './write';
 import { readUrlEncoded } from './forms';
 import type { Board } from './queries';
@@ -53,33 +56,72 @@ function bad(message: string): Response {
   );
 }
 
-function writePage(boards: Board[]): string {
-  const options = boards
-    .map((b) => `<option value="${esc(b.id)}"${b.id === 'log' ? ' selected' : ''}>${esc(b.name)}</option>`)
+function boardOptions(boards: Board[], selected: string): string {
+  return boards
+    .map((b) => `<option value="${esc(b.id)}"${b.id === selected ? ' selected' : ''}>${esc(b.name)}</option>`)
     .join('');
-  return `<h1>站长发帖</h1>
+}
+
+function writeNotice(query: URLSearchParams): string {
+  const done = query.get('done') ?? '';
+  if (done !== 'owner' && done !== 'anonymous') return '';
+  const rawId = query.get('id') ?? '';
+  const id = /^\d{1,9}$/.test(rawId) ? rawId : '';
+  const text = done === 'owner' ? '已以站长身份发布。' : '已作为匿名访客发布。';
+  return `<p class="notice">${text}${id ? ` <a href="/post/${id}">查看帖子 →</a>` : ''}</p>`;
+}
+
+function writePage(boards: Board[], notice: string): string {
+  return `<h1>后台发帖</h1>
 ${adminNav('write')}
+${notice}
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
-<form method="post" action="/admin/write" class="wform admin-write-form">
-  <div class="admin-write-main">
-    <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
-    ${toolbarHtml()}
-    <label>正文<textarea name="body" rows="18" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
-  </div>
-  <aside class="admin-write-side">
-    <section class="admin-write-card">
-      <h2>发布设置</h2>
-      <label>板块<select name="board">${options}</select></label>
-      <p class="checks"><label><input type="checkbox" name="pinned" value="1"> 置顶</label><label><input type="checkbox" name="featured" value="1"> 精华</label></p>
-    </section>
-    <section class="admin-write-card">
-      <h2>署名</h2>
-      <p>${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></p>
-      <p class="dim small">作者身份由服务端固定，不经过匿名别名。</p>
-    </section>
-    <button class="btn admin-write-submit" type="submit">发布文章</button>
-  </aside>
-</form>
+<section class="admin-write-block">
+  <h2>站长署名 <span class="tag role-owner">天琊剑主</span></h2>
+  <form method="post" action="/admin/write" class="wform admin-write-form">
+    <div class="admin-write-main">
+      <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
+      ${toolbarHtml()}
+      <label>正文<textarea name="body" rows="18" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
+    </div>
+    <aside class="admin-write-side">
+      <section class="admin-write-card">
+        <h2>发布设置</h2>
+        <label>板块<select name="board">${boardOptions(boards, 'log')}</select></label>
+        <p class="checks"><label><input type="checkbox" name="pinned" value="1"> 置顶</label><label><input type="checkbox" name="featured" value="1"> 精华</label></p>
+      </section>
+      <section class="admin-write-card">
+        <h2>署名</h2>
+        <p>${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></p>
+        <p class="dim small">作者身份由服务端固定，不经过匿名别名。</p>
+      </section>
+      <button class="btn admin-write-submit" type="submit">发布文章</button>
+    </aside>
+  </form>
+</section>
+<section class="admin-write-block" id="anonymous">
+  <h2>匿名访客 <span class="tag">暖场</span></h2>
+  <p class="dim small">以随机武侠别名直接发布，公开页按普通访客显示；不进待审队列。</p>
+  <form method="post" action="/admin/write" class="wform admin-write-form">
+    <input type="hidden" name="op" value="anonymous">
+    <div class="admin-write-main">
+      <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
+      ${toolbarHtml()}
+      <label>正文<textarea name="body" rows="8" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
+    </div>
+    <aside class="admin-write-side">
+      <section class="admin-write-card">
+        <h2>发布到</h2>
+        <label>板块<select name="board">${boardOptions(boards, 'tea')}</select></label>
+      </section>
+      <section class="admin-write-card">
+        <h2>署名</h2>
+        <p class="dim small">发布时分配一个随机匿名别名；之后可在内容管理里编辑或删除。</p>
+      </section>
+      <button class="btn admin-write-submit" type="submit">匿名发布</button>
+    </aside>
+  </form>
+</section>
 <script src="/assets/compose.${ASSET_VERSION}.js" defer></script>`;
 }
 
@@ -90,7 +132,8 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
 
   if (request.method === 'GET') {
     const boards = (await listBoards(env.BBS_DB)).filter((b) => !b.locked);
-    return adminHtml(page({ title: '写文章 · 审核台', path: '/admin/write', noindex: true, body: writePage(boards) }));
+    const notice = writeNotice(new URL(request.url).searchParams);
+    return adminHtml(page({ title: '后台发帖 · 审核台', path: '/admin/write', noindex: true, body: writePage(boards, notice) }));
   }
   if (request.method !== 'POST') {
     return adminHtml(page({ title: '405', path: '/admin/write', noindex: true, body: '<h1>405</h1><p class="dim">只接受 GET 和 POST。</p>' }), 405, { Allow: 'GET, POST' });
@@ -112,14 +155,32 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   const board = await getBoard(env.BBS_DB, boardId);
   if (!board || board.locked) return bad('这个板块当前不可写。');
 
-  const salt = env.AUTH_SALT as string;
+  const salt = requireSalt(env);
   const nowIso = new Date().toISOString();
   const ipH = await ipHash(salt, clientIp(request, isProduction(env)), nowIso.slice(0, 10));
+
+  if (form.get('op') === 'anonymous') {
+    const vid = newVisitorId();
+    const hit = scanSubmission(title, body);
+    const id = await publishAnonymousPost(env.BBS_DB, {
+      boardId,
+      title,
+      body,
+      authorName: aliasFor(vid),
+      authorHash: await authorHash(salt, vid),
+      flags: flagsJson(hit),
+      flagLevel: hit.level,
+      ipHash: ipH,
+      nowIso,
+      actorName: ADMIN_ACTOR_NAME,
+    });
+    return redirect(`/admin/write?done=anonymous&id=${id}`);
+  }
+
   const pinned = form.get('pinned') === '1';
   const featured = form.get('featured') === '1';
-
   const id = await publishOwnerPost(env.BBS_DB, { boardId, title, body, ipHash: ipH, nowIso, pinned, featured });
-  return redirect(`/post/${id}`);
+  return redirect(`/admin/write?done=owner&id=${id}`);
 }
 
 function ownerError(status: number, title: string, message: string): Response {
