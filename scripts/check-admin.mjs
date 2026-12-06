@@ -291,7 +291,8 @@ console.log('\n站长发文');
   d1(`DELETE FROM posts WHERE title = ${q(title)}`);
   const form = await get('/admin/write', admin, ipOf(14));
   check('站长发文页 200', form.status === 200 && form.body.includes('name="pinned"') && form.body.includes('陆雪琪'), String(form.status));
-  check('后台同时提供匿名暖场栏位', form.body.includes('匿名访客') && form.body.includes('value="anonymous"'), '');
+  check('后台只有一个发帖表单', (form.body.match(/<form method="post" action="\/admin\/write"/g) ?? []).length === 1, String((form.body.match(/<form method="post" action="\/admin\/write"/g) ?? []).length));
+  check('署名处提供身份选择', form.body.includes('name="as"') && form.body.includes('value="owner"') && form.body.includes('value="anonymous"'), '');
   const anon = await get('/admin/write');
   check('未登录不能发文', anon.status === 401, String(anon.status));
   const res = await post('/admin/write', { board: 'log', title, body: '站长文章正文。', pinned: '1', featured: '1' }, { cookie: admin, ip: ipOf(14), origin: BASE });
@@ -323,13 +324,14 @@ console.log('\n后台匿名暖场帖');
   const title = 'admin验收匿名暖场';
   d1(`DELETE FROM posts WHERE title = ${q(title)}`);
   const res = await post('/admin/write', {
-    op: 'anonymous', board: 'tea', title, body: '普通访客视角的暖场正文。',
+    as: 'anonymous', board: 'tea', title, body: '普通访客视角的暖场正文。', pinned: '1', featured: '1',
     author_name: '伪造名', author_role: 'owner', author_hash: 'owner',
   }, { cookie: admin, ip: ipOf(14), origin: BASE });
   check('匿名发帖 303 回后台', res.status === 303 && res.path === '/admin/write' && res.done === 'anonymous', `${res.status} ${res.loc}`);
-  const row = d1(`SELECT id, status, author_name, author_hash, author_role FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
+  const row = d1(`SELECT id, status, author_name, author_hash, author_role, pinned, featured FROM posts WHERE title = ${q(title)} LIMIT 1`)[0] ?? {};
   check('后台匿名帖直接 approved', row.status === 'approved', String(row.status));
   check('匿名帖作者是 visitor，不接受表单伪造', row.author_role === 'visitor' && row.author_name !== '伪造名' && row.author_hash !== 'owner', JSON.stringify(row));
+  check('匿名身份忽略置顶/精华', Number(row.pinned) === 0 && Number(row.featured) === 0, `${row.pinned}/${row.featured}`);
   check('匿名帖落了一个真实访客哈希', /^[0-9a-f]{64}$/.test(String(row.author_hash)), String(row.author_hash));
   const log = d1(`SELECT actor, actor_name, reason FROM mod_log WHERE action='anonymous_publish' AND target_type='post' AND target_id=${row.id}`)[0] ?? {};
   check('匿名发布有 admin 审计', log.actor === 'admin' && log.actor_name === '陆雪琪' && log.reason === 'admin_warmup', JSON.stringify(log));

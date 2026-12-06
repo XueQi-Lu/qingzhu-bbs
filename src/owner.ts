@@ -2,7 +2,7 @@
  * 后台发帖（B4.15 / B5.10）。复用审核台的管理员会话：
  *   - 站长署名：固定 OWNER_NAME，直接 approved，可勾选置顶/精华；
  *   - 匿名暖场：随机武侠别名，author_role 仍是 visitor，直接 approved。
- * 两种入口都在 /admin/write，POST 后留在后台并给出查看链接。
+ * 同一个表单用 as=owner|anonymous 选择身份，POST 后留在后台并给出查看链接。
  */
 import type { Env } from './env';
 import { adminEnabled, isProduction } from './config';
@@ -76,52 +76,32 @@ function writePage(boards: Board[], notice: string): string {
 ${adminNav('write')}
 ${notice}
 <p class="crumb"><a href="/admin">← 回审核台</a></p>
-<section class="admin-write-block">
-  <h2>站长署名 <span class="tag role-owner">天琊剑主</span></h2>
-  <form method="post" action="/admin/write" class="wform admin-write-form">
-    <div class="admin-write-main">
-      <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
-      ${toolbarHtml()}
-      <label>正文<textarea name="body" rows="18" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
-    </div>
-    <aside class="admin-write-side">
-      <section class="admin-write-card">
-        <h2>发布设置</h2>
-        <label>板块<select name="board">${boardOptions(boards, 'log')}</select></label>
+<form method="post" action="/admin/write" class="wform admin-write-form">
+  <div class="admin-write-main">
+    <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
+    ${toolbarHtml()}
+    <label>正文<textarea name="body" rows="18" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
+  </div>
+  <aside class="admin-write-side">
+    <section class="admin-write-card">
+      <h2>发布设置</h2>
+      <label>板块<select name="board">${boardOptions(boards, 'tea')}</select></label>
+      <div class="owner-only">
         <p class="checks"><label><input type="checkbox" name="pinned" value="1"> 置顶</label><label><input type="checkbox" name="featured" value="1"> 精华</label></p>
-      </section>
-      <section class="admin-write-card">
-        <h2>署名</h2>
-        <p>${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></p>
-        <p class="dim small">作者身份由服务端固定，不经过匿名别名。</p>
-      </section>
-      <button class="btn admin-write-submit" type="submit">发布文章</button>
-    </aside>
-  </form>
-</section>
-<section class="admin-write-block" id="anonymous">
-  <h2>匿名访客 <span class="tag">暖场</span></h2>
-  <p class="dim small">以随机武侠别名直接发布，公开页按普通访客显示；不进待审队列。</p>
-  <form method="post" action="/admin/write" class="wform admin-write-form">
-    <input type="hidden" name="op" value="anonymous">
-    <div class="admin-write-main">
-      <label>标题<input type="text" name="title" maxlength="${LIMITS.titleMax}" required placeholder="一句话说清楚"></label>
-      ${toolbarHtml()}
-      <label>正文<textarea name="body" rows="8" maxlength="${LIMITS.bodyMax}" required placeholder="支持 Markdown；链接最多两条"></textarea></label>
-    </div>
-    <aside class="admin-write-side">
-      <section class="admin-write-card">
-        <h2>发布到</h2>
-        <label>板块<select name="board">${boardOptions(boards, 'tea')}</select></label>
-      </section>
-      <section class="admin-write-card">
-        <h2>署名</h2>
-        <p class="dim small">发布时分配一个随机匿名别名；之后可在内容管理里编辑或删除。</p>
-      </section>
-      <button class="btn admin-write-submit" type="submit">匿名发布</button>
-    </aside>
-  </form>
-</section>
+        <p class="dim small">置顶/精华只对站长身份生效。</p>
+      </div>
+    </section>
+    <section class="admin-write-card">
+      <h2>署名</h2>
+      <div class="identity-choices">
+        <label><input type="radio" name="as" value="owner" checked> ${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></label>
+        <label><input type="radio" name="as" value="anonymous"> 匿名访客 <span class="tag">随机别名</span></label>
+      </div>
+      <p class="dim small">站长身份直接发布；匿名身份按普通访客显示，直接进入已发布。</p>
+    </section>
+    <button class="btn admin-write-submit" type="submit">发布</button>
+  </aside>
+</form>
 <script src="/assets/compose.${ASSET_VERSION}.js" defer></script>`;
 }
 
@@ -159,7 +139,7 @@ export async function handleOwnerWrite(env: Env, request: Request): Promise<Resp
   const nowIso = new Date().toISOString();
   const ipH = await ipHash(salt, clientIp(request, isProduction(env)), nowIso.slice(0, 10));
 
-  if (form.get('op') === 'anonymous') {
+  if (form.get('as') === 'anonymous') {
     const vid = newVisitorId();
     const hit = scanSubmission(title, body);
     const id = await publishAnonymousPost(env.BBS_DB, {

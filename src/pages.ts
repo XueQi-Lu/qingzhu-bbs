@@ -57,13 +57,16 @@ function boardIcon(id: string): string {
   return `<span class="board-ico" aria-hidden="true">${BOARD_ICONS[id] ?? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v16M4 12h16"/></svg>'}</span>`;
 }
 
-function threadRow(t: Thread, index: number): string {
+function threadRow(t: Thread, index: number, boardName?: string): string {
   const href = esc(threadUrl(t));
+  const board = boardName
+    ? ` · <span class="row-board">${boardIcon(t.board_id)}${esc(boardName)}</span>`
+    : '';
   return `<li class="row${t.pinned ? ' pin' : ''}">
   <span class="row-idx">${String(index + 1).padStart(2, '0')}</span>
   <a class="t" href="${href}">${flagsHtml(t.pinned, t.featured)}${esc(t.title)}</a>
   <span class="row-tags"><span class="tag">${t.reply_count} 回</span><span class="tag">${t.views} 阅</span></span>
-  <span class="meta"><span class="num">#${t.id}</span> · ${authorLabel(t.author_name, t.author_role)} · ${esc(fmt(t.created_at))}</span>
+  <span class="meta"><span class="num">#${t.id}</span>${board} · ${authorLabel(t.author_name, t.author_role)} · ${esc(fmt(t.created_at))}</span>
 </li>`;
 }
 
@@ -81,8 +84,9 @@ export function boardIndexHtml(boards: Board[], recent: Thread[]): string {
         .join('\n')
     : '<li class="dim">（还没有板块）</li>';
 
+  const boardNames = new Map(boards.map((bd) => [bd.id, bd.name]));
   const latest = recent.length
-    ? recent.map((t, i) => threadRow(t, i)).join('\n')
+    ? recent.map((t, i) => threadRow(t, i, boardNames.get(t.board_id) ?? t.board_id)).join('\n')
     : '<li class="dim">（还没有过审的帖子）</li>';
 
   return `${heroHtml()}

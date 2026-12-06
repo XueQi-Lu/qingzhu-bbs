@@ -31,14 +31,18 @@ async function get(path, method = 'GET') {
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('不代表站长立场') && r.body.includes('核实后会删除'));
   check('全站公告在', r.body.includes('全站公告') && r.body.includes('藏经阁') && r.body.includes('转帖'));
-  check('五个板块都有小图标', (r.body.match(/class="board-ico"/g) ?? []).length === 5, String((r.body.match(/class="board-ico"/g) ?? []).length));
+  const boardSection = r.body.split('最新动态')[0] ?? '';
+  const latestSection = r.body.split('最新动态')[1] ?? '';
+  const latestRows = latestSection.match(/<li class="row[\s\S]*?<\/li>/g) ?? [];
+  check('五个板块都有小图标', (boardSection.match(/class="board-ico"/g) ?? []).length === 5, String((boardSection.match(/class="board-ico"/g) ?? []).length));
+  check('最新动态每行带分区徽记', latestRows.length > 0 && latestRows.every((row) => row.includes('class="row-board"') && row.includes('class="board-ico"')), `${latestRows.length}`);
   check('主页没有流动条', !r.body.includes('class="ticker"'));
   check('主页有窗口标题条', r.body.includes('class="window-bar"'));
   check('静态 CSS 带版本文件名', /\/assets\/bbs\.[^"]+\.css/.test(r.body));
   check('页面声明 favicon', r.body.includes('rel="icon"') && /\/favicon\.[^"]+\.svg/.test(r.body));
-  const svgIcon = await get('/favicon.20261205-b5.22.svg');
+  const svgIcon = await get('/favicon.20261205-b5.23.svg');
   check('favicon.svg 200 且是 SVG', svgIcon.status === 200 && (svgIcon.headers.get('content-type') ?? '').includes('image/svg+xml'), `${svgIcon.status} ${svgIcon.headers.get('content-type')}`);
-  const pngIcon = await get('/favicon.20261205-b5.22.png');
+  const pngIcon = await get('/favicon.20261205-b5.23.png');
   check('favicon.png 200 且是 PNG', pngIcon.status === 200 && (pngIcon.headers.get('content-type') ?? '').includes('image/png'), `${pngIcon.status} ${pngIcon.headers.get('content-type')}`);
 }
 
