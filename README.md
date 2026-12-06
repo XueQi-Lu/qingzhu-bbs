@@ -1,9 +1,9 @@
-# 小竹峰 BBS（personal-bbs）— bbs.luxueqi.cc.cd
+# 小竹峰 BBS（personal-bbs）— bbs.304307.xyz
 
 黑白终端风的论坛。Cloudflare **Pages Functions + D1**，页面**服务端渲染**，读帖不需要 JavaScript。
-和作品集 `personal-site`（www.luxueqi.cc.cd）是两个独立仓库、两个独立 Pages 项目：作品集保持「零后端、零外部请求」，写数据的复杂度全部关在这个子域里。
+和作品集 `personal-site`（www.304307.xyz）是两个独立仓库、两个独立 Pages 项目：作品集保持「零后端、零外部请求」，写数据的复杂度全部关在这个子域里。
 
-> **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404）。
+> **生产状态（2026-12-04 只读对账）**：代码基线 `main` `7282cb7`（本次文档提交前）；Cloudflare Pages production `1994c83e`（source 同 `7282cb7`，Active/canonical）；线上资源 `bbs.20261204-b4.14.css`、`compose.20261204-b4.14.js`、favicon `b4.14`；生产 D1 `d1_migrations` 10 条（`0001–0010`，`No migrations to apply!`）；现有 1 帖 1 回复；`/admin` 401。证据见 [B4.15 生产对账](docs/reports/B4.15-production-reconciliation.md)。M-B4 为部分完成：BBS 已上线，作品集 `/log` 301 未完成（`www.304307.xyz/log/log-format` 当前 404）。
 >
 > **B5 分支状态（2026-12-05）**：B5.1–B5.9 已推送至 `b5-admin-identity`，PR #1 目标 `main`；**PR 未合并**。Cloudflare Pages PR 预览已部署成功，**Production Pages 未部署新版本**。新增 `0011`/`0012` 只在本地 D1 应用，生产仍是 10 条（`0001–0010`），两条生产迁移仍待应用。线上代码与资源仍以上方 B4.16 状态为准。
 
@@ -366,7 +366,7 @@ fetch('http://127.0.0.1:8787/submit',{method:'POST',headers:{'Content-Type':'app
 - **本地配置不另开文件**：`wrangler pages dev` 不支持 `--config` 自定义路径，因此本地与生产共用一份 `wrangler.json`，靠 `--local` 隔离；本地库名改为 `bbs`，测试库已重置。
 - **迁移脚本**：`db:migrate:remote` 改为直接失败的保护命令，生产只走 `d1_migrations` 账本。
 - **回归**：`tsc` 干净；`check:security` 50 / 0；`check:local` 97 / 0。
-- **线上冒烟（2026-12-04）**：`b275e44` 构建 Active；`bbs.luxueqi.cc.cd` 首页/板块 200，发帖表单和正式 Turnstile 出现；缺 token 的提交 303 到 `?e=turnstile` 且不落库；`/admin` 401、登录页 200；`/img/1` 404；CSP 等安全头在。Secrets、Turnstile 和自定义域已生效。
+- **线上冒烟（2026-12-04）**：`b275e44` 构建 Active；`bbs.304307.xyz` 首页/板块 200，发帖表单和正式 Turnstile 出现；缺 token 的提交 303 到 `?e=turnstile` 且不落库；`/admin` 401、登录页 200；`/img/1` 404；CSP 等安全头在。Secrets、Turnstile 和自定义域已生效。
 - **后续**：B4.3–B4.16 均已合并/部署，生产迁移已由当时的 7 条追加到 `0001–0010`，线上资源为 `b4.14`。
 
 ## B4.1 生产安全审计与部署基线（2026-12-04，已上线）
@@ -603,7 +603,7 @@ npm 拦下了 `esbuild` 与 `workerd` 的 postinstall（allow-scripts 提示）�
 | B5.7 | 个性化公开页 `private, no-store` + `Vary: Cookie` | 已推分支并进入 PR #1；未合并。 |
 | B5.8 | 站长/访客作者/匿名三类缓存响应头专项 | 已推分支并进入 PR #1；未合并。identity 65 |
 | B5.9 | 待审回复父帖边界、审核删帖软删回复、无变更不记成功日志 | 已推分支并进入 PR #1；未合并。admin 196 |
-| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.luxueqi.cc.cd/log/log-format` 当前 404） |
+| M-B4 | 上线：Pages 项目 + 自定义域 + 密钥与 D1/R2 绑定；作品集 301 与静态 `/log` 退役 | 部分完成：BBS 已上线；作品集 `/log` 301 未完成（`www.304307.xyz/log/log-format` 当前 404） |
 
 每步本地提交，推送和部署单独确认。
 

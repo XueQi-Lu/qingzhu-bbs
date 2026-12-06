@@ -54,7 +54,7 @@ export const LIMITS = {
 } as const;
 
 const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-const SITE_HOST = 'bbs.luxueqi.cc.cd';
+const SITE_HOST = 'bbs.304307.xyz';
 const TOKEN_MAX = 2048;
 
 const ZW = /[\u200B-\u200D\uFEFF]/g;

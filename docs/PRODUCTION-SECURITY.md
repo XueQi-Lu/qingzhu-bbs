@@ -70,7 +70,7 @@ openssl rand -base64 36
 ## 3. Turnstile 正式配置
 
 1. Cloudflare 控制台 → Turnstile → Add site。
-2. Hostname 只填 `bbs.luxueqi.cc.cd`（不要加通配符，除非确有预览域需求）。
+2. Hostname 只填 `bbs.304307.xyz`（不要加通配符，除非确有预览域需求）。
 3. Widget 模式用 Managed；拿到 Site Key 和 Secret Key。
 4. 按上一节写入 `TURNSTILE_SITEKEY` / `TURNSTILE_SECRET`，重新部署。
 5. 验证：打开任意板块，表单底部应出现 Turnstile；提交一条测试主题，应进入待审。若仍显示“发言入口暂未开放”，说明门禁没通过，检查 `BBS_ENV`、两个 Turnstile 值是否都是 `0x` 正式密钥。
@@ -207,7 +207,7 @@ R2 图片备份：
 - [ ] `AUTH_SALT`、`ADMIN_KEY` 为强随机、互相独立、长度达标。
 - [ ] Turnstile 使用正式 `0x` 密钥；测试密钥没有上线。
 - [ ] `wrangler.json` 的 `BBS_DB` 指向生产 D1（非全零 UUID），`BBS_MEDIA` 指向 `bbs-media`；控制台没有重复绑定。
-- [ ] 自定义域 `bbs.luxueqi.cc.cd` 已生效，HTTPS 正常。
+- [ ] 自定义域 `bbs.304307.xyz` 已生效，HTTPS 正常。
 - [ ] 生产库迁移状态已核对；没有重复执行非幂等迁移。
 - [ ] 前台读帖、板块、帖子、RSS、sitemap 正常。
 - [ ] 发帖表单出现 Turnstile；图片/链接/命中词进待审；干净主题与纯文本回复自动发布。

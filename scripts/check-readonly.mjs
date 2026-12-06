@@ -117,7 +117,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   const r = await get('/post/1');
   console.log('\nGET /post/1（log 板块的帖子，slug 应跳 /log/）');
   check('状态 200', r.status === 200, String(r.status));
-  check('canonical 指向 /log/log-format', r.body.includes('href="https://bbs.luxueqi.cc.cd/log/log-format"'), (r.body.match(/rel="canonical"[^>]*/) ?? [''])[0]);
+  check('canonical 指向 /log/log-format', r.body.includes('href="https://bbs.304307.xyz/log/log-format"'), (r.body.match(/rel="canonical"[^>]*/) ?? [''])[0]);
   check('邻帖导航存在', r.body.includes('下一贴') || r.body.includes('上一贴'));
   check('代码块渲染成 pre', r.body.includes('<pre>'));
 }

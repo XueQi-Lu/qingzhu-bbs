@@ -2,7 +2,7 @@ import type { Thread } from './queries';
 import { threadUrl } from './queries';
 import { esc } from './render';
 
-const ORIGIN = 'https://bbs.luxueqi.cc.cd';
+const ORIGIN = 'https://bbs.304307.xyz';
 const SITE = '小竹峰 BBS · luxueqi';
 
 /**

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Terminal-style BBS for bbs.luxueqi.cc.cd — Cloudflare Pages Functions + D1, server-rendered, zero client JS.",
+  "description": "Terminal-style BBS for bbs.304307.xyz — Cloudflare Pages Functions + D1, server-rendered, zero client JS.",
   "scripts": {
     "dev": "wrangler pages dev --persist-to .wrangler/state --port 8787",
     "typecheck": "tsc --noEmit",
