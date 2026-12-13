@@ -1,6 +1,6 @@
 # 注意：Functions 生成的 HTML 自带 no-store 类头（见 src/render.ts 的 html()），
 # 这里主要管静态资源。CSS 用短 TTL 是有意的——作品集上就踩过「同名文件 + 长 TTL，
-# CDN 顶住旧文件 7 天」的坑，见 personal-site 的 README。字体文件名等同于内容版本，
+# CDN 顶住旧文件 7 天」的坑，见 pixel-caoge 的 README。字体文件名等同于内容版本，
 # 换字体必须改名，所以给一年。
 
 /assets/*

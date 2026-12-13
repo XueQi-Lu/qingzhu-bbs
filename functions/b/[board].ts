@@ -22,7 +22,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const siteNotice = await getSiteNotice(env.BBS_DB);
   return html(
     page({
-      title: `${board.name} · 小竹峰 BBS`,
+      title: `${board.name} · 青竹论坛`,
       description: board.tagline,
       path: `/b/${board.id}`,
       siteNotice,

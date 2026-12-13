@@ -1,4 +1,4 @@
--- 0001_init.sql — bbs.luxueqi.cc.cd 初始 schema
+-- 0001_init.sql — bbs.example.com 初始 schema
 --
 -- 约束来自 Cloudflare 官方文档（抓取日期 2026-12-03）：
 --   D1 Free：单库上限 500 MB、行/字符串上限 2 MB、SQL 语句 ≤100 KB、绑定参数 ≤100、

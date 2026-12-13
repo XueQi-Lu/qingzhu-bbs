@@ -31,7 +31,7 @@ function windowHtml(title: string, body: string): string {
 function heroHtml(): string {
   return `<section class="bbs-hero">
   <div class="hero-inner">
-    <h1 class="hero-title"><span>小竹峰</span> BBS</h1>
+    <h1 class="hero-title"><span>青竹</span> BBS</h1>
     <p class="hero-motto">九天玄刹，化为神雷；煌煌天威，以剑引之。</p>
     <p class="hero-actions"><a class="cta solid" href="/b/tea">进入静竹轩</a><a class="cta" href="/rss.xml">订阅 RSS</a></p>
   </div>

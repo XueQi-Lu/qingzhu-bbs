@@ -31,6 +31,7 @@ import {
 } from './security';
 import { getOwnerSession } from './admin-session';
 import { aliasFor } from './alias';
+import { SITE_HOST } from './site-config';
 
 export const LIMITS = {
   titleMax: 120,
@@ -54,7 +55,7 @@ export const LIMITS = {
 } as const;
 
 const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-const SITE_HOST = 'bbs.304307.xyz';
+
 const TOKEN_MAX = 2048;
 
 const ZW = /[\u200B-\u200D\uFEFF]/g;

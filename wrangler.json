@@ -1,12 +1,12 @@
 {
-  "name": "personal-bbs",
+  "name": "qingzhu-bbs",
   "pages_build_output_dir": "public",
   "compatibility_date": "2026-12-01",
   "d1_databases": [
     {
       "binding": "BBS_DB",
       "database_name": "bbs",
-      "database_id": "a3413132-bc0d-4df3-ba59-fddb24c49edd"
+      "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
   "r2_buckets": [

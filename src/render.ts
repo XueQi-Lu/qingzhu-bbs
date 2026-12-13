@@ -1,5 +1,6 @@
 import { binaryChars } from './binary';
 import { DEFAULT_SITE_NOTICE } from './settings';
+import { HOME_URL, SITE_ORIGIN } from './site-config';
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -41,7 +42,7 @@ export interface PageInput {
 }
 
 export function page({ title, description, path, body, noindex, siteNotice }: PageInput): string {
-  const canonical = `https://bbs.304307.xyz${path.startsWith('/') ? path : `/${path}`}`;
+  const canonical = `${SITE_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
   const notice = siteNotice ?? DEFAULT_SITE_NOTICE;
   return `<!doctype html>
 <html lang="zh-CN">
@@ -63,8 +64,8 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}
 ${path.startsWith('/admin') ? '' : `<div class="page-binary" aria-hidden="true">${PAGE_BINARY}</div>`}
 <header class="top">
   <div class="shell top-inner">
-    <a class="brand" href="/"><span class="glyph">小竹峰</span><b>BBS</b></a>
-    <nav class="nav"><a href="https://www.304307.xyz/">← 回草阁</a></nav>
+    <a class="brand" href="/"><span class="glyph">青竹</span><b>BBS</b></a>
+    <nav class="nav"><a href="${HOME_URL}">← 回主站</a></nav>
   </div>
 </header>
 ${path.startsWith('/admin') || !notice ? '' : `<div class="site-notice" role="note"><div class="shell"><span class="site-notice-label">全站公告</span><span>${esc(notice)}</span></div></div>`}
@@ -72,8 +73,8 @@ ${path.startsWith('/admin') || !notice ? '' : `<div class="site-notice" role="no
 ${body}
 </main>
 <footer class="foot">
-  <p class="foot-links"><a href="${path.startsWith('/admin') ? '/?notice=1' : '?notice=1'}">使用须知</a><span>·</span><a href="/rss.xml">RSS</a><span>·</span><a href="https://www.304307.xyz/">回草阁</a></p>
-  ${path.startsWith('/admin') ? '<p class="dim small">审核台 · 仅站长使用</p>' : '<p class="dim small foot-note">© 2026 小竹峰 BBS · 个人站点 · 内容由访客匿名发布，不代表站长立场；违规内容核实后会删除。</p><p class="dim small">本站不存原始 IP · 无广告 · 匿名发言 · Powered by Cloudflare Pages</p>'}
+  <p class="foot-links"><a href="${path.startsWith('/admin') ? '/?notice=1' : '?notice=1'}">使用须知</a><span>·</span><a href="/rss.xml">RSS</a><span>·</span><a href="${HOME_URL}">回主站</a></p>
+  ${path.startsWith('/admin') ? '<p class="dim small">审核台 · 仅站长使用</p>' : '<p class="dim small foot-note">© 2026 青竹论坛 · 个人站点 · 内容由访客匿名发布，不代表站长立场；违规内容核实后会删除。</p><p class="dim small">本站不存原始 IP · 无广告 · 匿名发言 · Powered by Cloudflare Pages</p>'}
 </footer>
 </body>
 </html>

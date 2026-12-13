@@ -111,7 +111,7 @@ for (let i = 0; i < 36; i += 1) {
   const id = P + i;
   const board = i < 18 ? 'tea' : 'tech';
   const role = i < 2 ? 'owner' : 'visitor';
-  const author = role === 'owner' ? '陆雪琪' : `B52访客${i}`;
+  const author = role === 'owner' ? '站长' : `B52访客${i}`;
   const hash = role === 'owner' ? 'owner' : `b52-${i}`;
   const title = i === 2 ? T.edit : i === 0 ? T.ownerEdit : `${T.prefix} ${String(i).padStart(2, '0')}`;
   const body = `${T.prefix} 正文 ${i}；用于验证全量查询和分页。`;
@@ -153,9 +153,9 @@ const seedReplies = [
 ];
 const ownerPosts = [
   `INSERT INTO posts (id, board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, status, created_at, approved_at, reply_count, last_reply_at)
-   VALUES (${P}, 'tea', ${q(T.ownerEdit)}, NULL, 'B52 站长正文', '陆雪琪', 'owner', 'owner', 'b52-seed', 'approved', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 5, '2026-12-03T00:00:04.000Z')`,
+   VALUES (${P}, 'tea', ${q(T.ownerEdit)}, NULL, 'B52 站长正文', '站长', 'owner', 'owner', 'b52-seed', 'approved', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 5, '2026-12-03T00:00:04.000Z')`,
   `INSERT INTO posts (id, board_id, title, slug, body_md, author_name, author_hash, author_role, ip_hash, status, created_at, approved_at)
-   VALUES (${P + 1}, 'tea', '${T.prefix} 01', NULL, 'B52 第二站长正文', '陆雪琪', 'owner', 'owner', 'b52-seed', 'approved', '2026-12-02T00:00:01.000Z', '2026-12-02T00:00:01.000Z')`,
+   VALUES (${P + 1}, 'tea', '${T.prefix} 01', NULL, 'B52 第二站长正文', '站长', 'owner', 'owner', 'b52-seed', 'approved', '2026-12-02T00:00:01.000Z', '2026-12-02T00:00:01.000Z')`,
 ];
 d1([...filteredRows, ...ownerPosts, ...extraPosts, ...seedReplies].join(';\n'));
 d1(`INSERT INTO attachments (id, target_type, target_id, r2_key, mime, bytes, created_at)
@@ -196,7 +196,7 @@ console.log('\n全量查询、分页与筛选');
   check('第二页 14 条', (p2.body.match(/class="content-row\b/g) ?? []).length === 14, String((p2.body.match(/class="content-row\b/g) ?? []).length));
   check('第二页不是第一页的重复', p1.body !== p2.body);
   const owner = await get('/admin/content' + back + '&role=owner', admin);
-  check('站长身份筛选 3 条（2 帖 + 1 回复）', owner.body.includes('已发布 3 条') && owner.body.includes('role-owner">天琊剑主'), (owner.body.match(/已发布 \d+ 条/) ?? [''])[0]);
+  check('站长身份筛选 3 条（2 帖 + 1 回复）', owner.body.includes('已发布 3 条') && owner.body.includes('role-owner">坛主'), (owner.body.match(/已发布 \d+ 条/) ?? [''])[0]);
   const tea = await get('/admin/content' + back + '&board=tea', admin);
   check('板块筛选 tea 23 条（含 8500 的 5 条回复）', tea.body.includes('已发布 23 条'), (tea.body.match(/已发布 \d+ 条/) ?? [''])[0]);
   check('内容列表按板块着色（标签 + 左侧色条）', tea.body.includes('board-tag board-tea') && tea.body.includes('content-row board-tea'), '');
@@ -225,15 +225,15 @@ console.log('\n编辑：作者信息不被改写');
   check('edited_at 已记录', !!row.edited_at, String(row.edited_at));
   const log = d1(`SELECT action, actor, actor_name, reason FROM mod_log WHERE target_type='post' AND target_id=${P + 2} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('访客帖子编辑日志为 edit/admin', log.action === 'edit' && log.actor === 'admin', `${log.action}/${log.actor}`);
-  check('编辑日志带 actor_name', log.actor_name === '陆雪琪', String(log.actor_name));
+  check('编辑日志带 actor_name', log.actor_name === '站长', String(log.actor_name));
 
   const owner = await post('/admin/content' + back, { op: 'edit', kind: 'post', id: String(P), title: T.ownerEditNew, body: 'B52 站长编辑后正文。' }, admin);
   check('站长帖子编辑 303', owner.status === 303 && owner.done === 'edited', `${owner.status}`);
   const orow = d1(`SELECT title, author_name, author_hash, author_role FROM posts WHERE id = ${P}`)[0] ?? {};
-  check('站长帖子作者仍是 owner', orow.title === T.ownerEditNew && orow.author_name === '陆雪琪' && orow.author_hash === 'owner' && orow.author_role === 'owner', JSON.stringify(orow));
+  check('站长帖子作者仍是 owner', orow.title === T.ownerEditNew && orow.author_name === '站长' && orow.author_hash === 'owner' && orow.author_role === 'owner', JSON.stringify(orow));
   const olog = d1(`SELECT action, actor_name FROM mod_log WHERE target_type='post' AND target_id=${P} ORDER BY id DESC LIMIT 1`)[0] ?? {};
   check('站长内容编辑日志为 owner_edit', olog.action === 'owner_edit', String(olog.action));
-  check('站长内容编辑日志带 actor_name', olog.actor_name === '陆雪琪', String(olog.actor_name));
+  check('站长内容编辑日志带 actor_name', olog.actor_name === '站长', String(olog.actor_name));
 
   const reply = await post('/admin/content' + back, { op: 'edit', kind: 'reply', id: String(RX), body: T.replyEditNew }, admin);
   check('编辑回复 303', reply.status === 303 && reply.done === 'edited', `${reply.status}`);
@@ -255,7 +255,7 @@ console.log('\n置顶 / 精华');
   check('取消精华', unfeat.done === 'flag' && n(d1(`SELECT featured FROM posts WHERE id=${P + 2}`)[0]?.featured) === 0);
   const logs = d1(`SELECT action, actor_name FROM mod_log WHERE target_id=${P + 2} AND action IN ('pin','unpin','feature','unfeature') ORDER BY id`);
   check('四次标记动作都有日志', logs.length === 4, JSON.stringify(logs));
-  check('标记日志都带 actor_name', logs.every((r) => r.actor_name === '陆雪琪'), JSON.stringify(logs));
+  check('标记日志都带 actor_name', logs.every((r) => r.actor_name === '站长'), JSON.stringify(logs));
 }
 
 console.log('\n删除：计数、可见性与附件');
@@ -340,7 +340,7 @@ console.log('\n权限与日志');
   check('跨源没改状态', d1(`SELECT status FROM posts WHERE id=${P + 2}`)[0]?.status === 'approved');
   const logs = d1(`SELECT actor, actor_name, reason, ip_hash FROM mod_log WHERE target_id IN (${P},${P + 2},${P + 34},${RX},${RX + 10},${P + 35}) AND actor='admin'`);
   check('管理员动作都有 ip_hash', logs.length > 0 && logs.every((r) => typeof r.ip_hash === 'string' && r.ip_hash.length === 64), JSON.stringify(logs.slice(0, 2)));
-  check('管理员动作都有 actor_name', logs.every((r) => r.actor_name === '陆雪琪'), JSON.stringify(logs.slice(0, 2)));
+  check('管理员动作都有 actor_name', logs.every((r) => r.actor_name === '站长'), JSON.stringify(logs.slice(0, 2)));
 }
 
 // 清场（保留 fixture 只读数据）

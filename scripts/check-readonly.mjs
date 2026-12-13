@@ -26,7 +26,7 @@ async function get(path, method = 'GET') {
   check('板块都在（静竹轩/武艺/心法/望月台/藏经阁）', ['静竹轩', '武艺', '心法', '望月台', '藏经阁'].every((b) => r.body.includes(b)));
   check('最新动态含已审帖', r.body.includes('静竹轩第一贴'));
   const nav = (r.body.match(/<nav class="nav">[\s\S]*?<\/nav>/) ?? [''])[0];
-  check('顶部只留回草阁，去掉主板/日志/订阅', nav.includes('回草阁') && !nav.includes('>主板<') && !nav.includes('>日志<') && !nav.includes('>订阅<'), nav);
+  check('顶部只留回主站，去掉主板/日志/订阅', nav.includes('回主站') && !nav.includes('>主板<') && !nav.includes('>日志<') && !nav.includes('>订阅<'), nav);
   check('待审帖不出现', !r.body.includes('这条没过审'));
   check('含回复数与楼号格式', /\d+ 回/.test(r.body));
   check('页脚免责在', r.body.includes('不代表站长立场') && r.body.includes('核实后会删除'));
@@ -121,7 +121,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   const r = await get('/post/1');
   console.log('\nGET /post/1（log 板块的帖子，slug 应跳 /log/）');
   check('状态 200', r.status === 200, String(r.status));
-  check('canonical 指向 /log/log-format', r.body.includes('href="https://bbs.304307.xyz/log/log-format"'), (r.body.match(/rel="canonical"[^>]*/) ?? [''])[0]);
+  check('canonical 指向 /log/log-format', r.body.includes('href="https://bbs.example.com/log/log-format"'), (r.body.match(/rel="canonical"[^>]*/) ?? [''])[0]);
   check('邻帖导航存在', r.body.includes('下一贴') || r.body.includes('上一贴'));
   check('代码块渲染成 pre', r.body.includes('<pre>'));
 }
@@ -178,7 +178,7 @@ for (const [id, title] of [['tea', '静竹轩第一贴'], ['tech', 'D1 的 batch
   const r = await get('/nope');
   console.log('\nGET /nope（静态 404.html）');
   check('状态 404', r.status === 404, String(r.status));
-  check('是我们的终端外壳', r.body.includes('小竹峰'));
+  check('是我们的终端外壳', r.body.includes('青竹'));
   const head = await get('/b/tea', 'HEAD');
   console.log('\nHEAD（每类路由各挑一条）');
   check('HEAD /b/tea 200', head.status === 200, String(head.status));

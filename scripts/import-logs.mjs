@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
-const SRC = process.argv[2] ?? '../personal-site/content/posts';
+const SRC = process.argv[2] ?? '../pixel-caoge/content/posts';
 // 导入产物不是 Wrangler 迁移：放到 migrations-local/，否则 d1 migrations list 会把它当成待应用项。
 const OUT = process.argv[3] ?? './migrations-local/0004_import_logs.sql';
 const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/;
@@ -58,14 +58,14 @@ for (const file of files) {
 
 const header = `-- 0004_import_logs.sql
 -- 由 scripts/import-logs.mjs 从 ${SRC} 生成（${new Date().toISOString().slice(0, 10)}）。
--- 源文件仍在 personal-site 的 git 历史里，这里是副本，不是唯一出处。
+-- 源文件仍在 pixel-caoge 的 git 历史里，这里是副本，不是唯一出处。
 `;
 
 const statements = rows.map((r) => {
   // 正文原样搬，summary 不拼进去——搬家不该改内容。
   // ip_hash 用常量 'import'：限流查询在 M-B2 里会排除它，否则今天日期的导入会占掉额度。
   return `INSERT INTO posts (board_id, title, slug, body_md, author_name, author_hash, ip_hash, status, created_at, approved_at)
-VALUES ('log', ${quote(r.title)}, ${quote(r.slug)}, ${quote(r.body)}, '陆雪琪', NULL, 'import', 'approved', ${quote(`${r.date}T12:00:00.000Z`)}, ${quote(`${r.date}T12:00:00.000Z`)})
+VALUES ('log', ${quote(r.title)}, ${quote(r.slug)}, ${quote(r.body)}, '站长', NULL, 'import', 'approved', ${quote(`${r.date}T12:00:00.000Z`)}, ${quote(`${r.date}T12:00:00.000Z`)})
 ON CONFLICT (slug) DO NOTHING;`;
 });
 

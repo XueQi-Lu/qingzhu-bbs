@@ -54,7 +54,7 @@ export async function handleEdit(env: Env, request: Request): Promise<Response> 
       if (!row) return forbidden('/edit', '这条不是你发的，或者已经不能再编辑了。');
       return html(
         page({
-          title: '编辑 · 小竹峰 BBS',
+          title: '编辑 · 青竹论坛',
           path: '/edit',
           noindex: true,
           body: editFormHtml('post', row.id, row.title, row.body_md, threadHref(row.slug, row.id)),
@@ -65,7 +65,7 @@ export async function handleEdit(env: Env, request: Request): Promise<Response> 
     if (!row) return forbidden('/edit', '这条不是你发的，或者已经不能再编辑了。');
     return html(
       page({
-        title: '编辑 · 小竹峰 BBS',
+        title: '编辑 · 青竹论坛',
         path: '/edit',
         noindex: true,
         body: editFormHtml('reply', row.id, '', row.body_md, threadHref(row.slug, row.post_id)),

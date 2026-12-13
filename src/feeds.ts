@@ -1,9 +1,10 @@
 import type { Thread } from './queries';
 import { threadUrl } from './queries';
 import { esc } from './render';
+import { SITE_NAME, SITE_ORIGIN } from './site-config';
 
-const ORIGIN = 'https://bbs.304307.xyz';
-const SITE = '小竹峰 BBS · luxueqi';
+const ORIGIN = SITE_ORIGIN;
+const SITE = SITE_NAME;
 
 /**
  * RSS 2.0。列表查询不带正文，所以 description 只有标题与作者——

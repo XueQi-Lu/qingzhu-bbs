@@ -4,6 +4,7 @@
  * cookie 只表示“看过须知”，不是身份或权限；被伪造也不影响审核。
  */
 import { esc } from './render';
+import { HOME_URL } from './site-config';
 
 export const NOTICE_COOKIE = 'bbs_notice';
 export const NOTICE_VALUE = 'v1';
@@ -28,7 +29,7 @@ export function noticeGateHtml(next: string): string {
       <p class="dim small">同意后 30 天内不再提示；页脚的「使用须知」可以重新打开。</p>
       <div class="notice-actions">
         <a class="cta solid" href="${href}" autofocus>我已阅读并同意</a>
-        <a class="cta" href="https://www.304307.xyz/">不同意，去草阁</a>
+        <a class="cta" href="${HOME_URL}">不同意，去主站</a>
       </div>
     </div>
   </section>

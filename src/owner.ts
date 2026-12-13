@@ -94,7 +94,7 @@ ${notice}
     <section class="admin-write-card">
       <h2>署名</h2>
       <div class="identity-choices">
-        <label><input type="radio" name="as" value="owner" checked> ${esc(OWNER_NAME)} <span class="tag role-owner">天琊剑主</span></label>
+        <label><input type="radio" name="as" value="owner" checked> ${esc(OWNER_NAME)} <span class="tag role-owner">坛主</span></label>
         <label><input type="radio" name="as" value="anonymous"> 匿名访客 <span class="tag">随机别名</span></label>
       </div>
       <p class="dim small">站长身份直接发布；匿名身份按普通访客显示，直接进入已发布。</p>

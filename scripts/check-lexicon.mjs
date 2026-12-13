@@ -74,7 +74,7 @@ check('干净文本 level 0 且无命中', (() => { const r = scan('今天把只
 check('空串不炸', (() => { const r = scan(''); return r.level === 0 && flagsJson(r) === null; })());
 check('全角化的中文词照样命中（NFKC 后同形）', scan(`　${a}　`).deny.includes(denyShort));
 check('词面被零宽字符拆开时不命中（已知缺口，不做逐字符剥离）', !scan(a.slice(0, 1) + String.fromCharCode(0x200b) + a.slice(1)).deny.includes(denyShort));
-check('站点自己的导航与页脚文案不被词表打穿', scan('主板 日志 订阅 ← 回草阁 陆雪琪 · @XueQi-Lu · 发言为访客匿名提交，先审后放。').level === 0);
+check('站点自己的导航与页脚文案不被词表打穿', scan('主板 日志 订阅 ← 回主站 站长 · @your-handle · 发言为访客匿名提交，先审后放。').level === 0);
 
 // ---------------------------------------------------------------- ASCII 词边界
 console.log('\n[纯字母词：卡词边界]');

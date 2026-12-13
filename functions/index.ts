@@ -9,5 +9,5 @@ export const onRequest = async ({ env, request }: Ctx): Promise<Response> => {
   const boards = await listBoards(env.BBS_DB);
   const recent = await recentThreads(env.BBS_DB, 10);
   const siteNotice = await getSiteNotice(env.BBS_DB);
-  return html(page({ title: '小竹峰 BBS · 主板', path: '/', siteNotice, body: boardIndexHtml(boards, recent) }));
+  return html(page({ title: '青竹论坛 · 主板', path: '/', siteNotice, body: boardIndexHtml(boards, recent) }));
 };

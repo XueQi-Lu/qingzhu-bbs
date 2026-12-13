@@ -25,7 +25,7 @@ export const onRequest = async ({ env, params, request }: Ctx): Promise<Response
   const siteNotice = await getSiteNotice(env.BBS_DB);
   return html(
     page({
-      title: `${thread.title} · 小竹峰 BBS`,
+      title: `${thread.title} · 青竹论坛`,
       description: thread.title,
       path: `/log/${slug}`,
       siteNotice,
