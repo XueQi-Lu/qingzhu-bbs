@@ -35,5 +35,6 @@
   },
   "dependencies": {
     "marked": "^18.4.0"
-  }
+  },
+  "license": "LicenseRef-MITNC-1.0"
 }
