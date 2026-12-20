@@ -296,4 +296,6 @@ qingzhu-bbs/
 
 ## 许可证
 
-本项目以 [MIT License](LICENSE) 开源。字体与词表等第三方内容仍遵循其各自许可。
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
+本项目以 [MITNC-1.0](LICENSE)（MIT + NO CLAUDE）授权：MIT 式权利授予所有人，唯独排除 Anthropic, PBC 及其关联方、爬虫与训练/评估管线。此为 source-available 许可，非 OSI 开源。字体与词表等第三方内容仍遵循其各自许可。
